@@ -7,34 +7,43 @@
       "name": "FTF Hub",
       "game": "Flee the Facility",
       "placeId": 893973440,
-      "version": "1.5.3",
+      "version": "1.6.67",
       "working": true,
-      "lastUpdated": "2026-10-25",
+      "lastUpdated": "2026-11-29",
       "available": true,
-      "description": "Quality-of-life hub for Flee the Facility. Includes map and player ESPs, smart teleports, anti-fail minigame hack, anti-knockdown protection, and a dedicated Halloween event teleporter.",
+      "description": "Quality-of-life hub for Flee the Facility. Includes map and player ESPs, smart teleports, anti-fail minigame hack with hook/pulse fallback, anti-knockdown protection, hit/tie auras, beast camera, and a legit mode that mimics real player behavior.",
       "loadstring": "loadstring(game:HttpGet('https://akiradv.github.io/scriptsroblox/scripts/ftfp.lua'))()",
-      "tags": ["ESP", "Teleport", "Utility", "Protection"],
+      "tags": ["ESP", "Teleport", "Utility", "Protection", "Combat"],
       "features": [
         "Player ESP (Beast / Survivor)",
         "Computer ESP",
         "Freeze Pod ESP",
         "Exit Door ESP",
-        "Closet / Locker ESP",
+        "Hiding Spot / Closet ESP",
         "Air Vent ESP",
         "Anti-Fail / Auto Hack",
+        "Legit Mode (crouch-cancel)",
         "Anti-Knockdown / Anti-Rope",
         "Fast Crawl",
+        "Auto Interact",
         "Rescue Player",
+        "Hit Aura (Beast)",
+        "Tie Aura (Beast)",
+        "Beast Camera",
+        "Force Third Person",
+        "Force Respawn",
+        "No Fog",
         "Teleport to Computer",
-        "Teleport to Closet",
+        "Teleport to Hiding Spot",
         "Teleport to Exit",
         "Teleport to Freeze Pod",
-        "Teleport to Candy Bucket",
+        "Teleport to Beast",
         "Anti-AFK",
         "Rejoin Server",
         "Join Another Server"
       ],
       "changelog": [
+        "v1.6.67: Anti-Fail with Hook/Pulse fallback, Legit mode with co-op switch, Hit/Tie Aura, Beast Camera, Force Third Person, Force Respawn, Hiding Spot detection by tag, Computer ESP with live state colors, Live status panel in Main",
         "v1.5.3: Added Anti-Knockdown, Fast Crawl, Teleport to Rescue players, Halloween Event: Teleport to Candy Bucket, Anti-Cheat Bypass",
         "v1.4.0: Rebranded to FTF Hub, Migrated to Eazy UI Library, Auto-save configs, 11 themes, Keybind support"
       ]
@@ -308,6 +317,30 @@
       ],
       "changelog": [
         "v1.0.0: Initial release, Kill Brick Immunity, Noclip, Inf Jump, Teleport to Finish, ESP and Avatar mods"
+      ]
+    },
+      {
+      "id": "tabreb",
+      "name": "Tap Simulator Hub",
+      "game": "Tap Simulator Reborn",
+      "placeId": 72858262610964,
+      "version": "1.0.0",
+      "working": true,
+      "lastUpdated": "2026-11-29",
+      "available": true,
+      "description": "Grinding and utility suite for Tap Simulator Reborn. Auto tap, auto hatch with dynamic egg dropdown, auto rebirth, equip best pets, walk/jump modifiers, fly, noclip, and teleports to eggs and the golden machine.",
+      "loadstring": "loadstring(game:HttpGet('https://akiradv.github.io/scriptsroblox/scripts/tabreb.lua'))()",
+      "tags": ["Farm", "Movement", "Teleport", "Utility"],
+      "features": [
+        "Auto Tap ",
+        "Auto Hatch",
+        "Auto Rebirth",
+        "Equip Best Pets",
+        "Teleport to Egg",
+        "Teleport to Golden Machine"
+      ],
+      "changelog": [
+        "v1.0.0: Initial release, Auto Tap/Hatch/Rebirth, Equip Best Pets, Walk/Jump/Fly/Noclip, Teleports, Anti-AFK, Clean unload"
       ]
     }
   ],
