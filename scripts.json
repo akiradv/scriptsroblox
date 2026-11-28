@@ -329,7 +329,7 @@
       "lastUpdated": "2026-11-29",
       "available": true,
       "description": "Grinding and utility suite for Tap Simulator Reborn. Auto tap, auto hatch with dynamic egg dropdown, auto rebirth, equip best pets, walk/jump modifiers, fly, noclip, and teleports to eggs and the golden machine.",
-      "loadstring": "loadstring(game:HttpGet('https://akiradv.github.io/scriptsroblox/scripts/tabreb.lua'))()",
+      "loadstring": "loadstring(game:HttpGet('https://akiradv.github.io/scriptsroblox/scripts/tapreb.lua'))()",
       "tags": ["Farm", "Movement", "Teleport", "Utility"],
       "features": [
         "Auto Tap ",
