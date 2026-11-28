@@ -2,7 +2,7 @@ local genv = (getgenv and getgenv()) or _G
 if genv.TAP_UNLOAD then pcall(genv.TAP_UNLOAD) end
 
 local Tap_EZ = loadstring(game:HttpGet("https://raw.githubusercontent.com/akiradv/eazyuilib/main/eazyui.lua"))()
-local Tap_Version = "1.0.0"
+local Tap_Version = "1.0.1"
 
 local Tap_Players = game:GetService("Players")
 local Tap_Runs = game:GetService("RunService")
@@ -17,11 +17,12 @@ local Tap_Options = {
     AutoTap = false, AutoHatch = false, AutoRebirth = false, AutoEquip = false,
     AntiAFK = true, WalkSpeed = 16, JumpPower = 50,
     InfJump = false, Noclip = false, Fly = false, FlySpeed = 50,
-    TapDelay = 0.1, SelectedEgg = "Basic",
+    TapDelay = 0.11, SelectedEgg = "Basic",
 }
 
 local Tap_Remotes = {}
-local Tap_Seq = { Tap = 1, Hatch = 1 }
+local Tap_Api = nil
+local Tap_Seq = { Hatch = 1 }
 local Tap_Lifespan = {}
 local Tap_Running = true
 local Tap_NoclipParts = {}
@@ -42,6 +43,22 @@ local function Tap_GetHum()
     return c and c:FindFirstChildOfClass("Humanoid")
 end
 
+local function Tap_ResolveApi()
+    if Tap_Api then return true end
+    local ok, api = pcall(function()
+        local controllers = Tap_Reps:FindFirstChild("Controllers")
+        local gameFolder = controllers and controllers:FindFirstChild("Game")
+        local mod = gameFolder and gameFolder:FindFirstChild("TapController")
+        if not mod then return nil end
+        return require(mod)
+    end)
+    if ok and type(api) == "table" and type(api.Tap) == "function" then
+        Tap_Api = api
+        return true
+    end
+    return false
+end
+
 local function Tap_FindRemotes()
     local RS = Tap_Reps:FindFirstChild("RemoteServices")
     if not RS then return false end
@@ -50,11 +67,10 @@ local function Tap_FindRemotes()
         local f = svc and svc:FindFirstChild(folder)
         return f and f:FindFirstChild(name)
     end
-    Tap_Remotes.Tap = get("TapService", "RE", "TapRequested")
     Tap_Remotes.Hatch = get("EggService", "RE", "EggHatchRequested")
     Tap_Remotes.Rebirth = get("RebirthService", "RE", "RebirthRequested")
     Tap_Remotes.Equip = get("PetService", "RE", "PetActionRequested")
-    return Tap_Remotes.Tap ~= nil
+    return Tap_Remotes.Hatch ~= nil
 end
 
 local function Tap_ApplyMovement()
@@ -151,13 +167,20 @@ Tap_AddToggle(Tap_Tabs.Farm, {
     Description = "Continuously taps the screen to generate coins",
     Flag = "Tap_AutoTap",
     Default = false,
-    Callback = function(v) Tap_Options.AutoTap = v end
+    Callback = function(v)
+        if v and not Tap_ResolveApi() then
+            Tap_Options.AutoTap = false
+            Tap_EZ:Notify({ Title = "Auto Tap", Content = "TapController not available on this executor.", Style = "Warning", Duration = 4 })
+            return
+        end
+        Tap_Options.AutoTap = v
+    end
 })
 
 Tap_Tabs.Farm:AddSlider({
     Title = "Tap Delay",
-    Description = "Time between each tap. 0 = every frame",
-    Min = 0, Max = 0.5, Default = 0.1, Step = 0.01,
+    Description = "0.11 is the game's own throttle floor. Lower gets discarded.",
+    Min = 0.11, Max = 0.5, Default = 0.11, Step = 0.01,
     Flag = "Tap_Delay",
     Callback = function(v) Tap_Options.TapDelay = v end
 })
@@ -350,10 +373,13 @@ Tap_Tabs.Settings:AddButton({
     Description = "Rescans for game interactions if a feature stops working",
     ButtonText = "Refresh",
     Callback = function()
-        if Tap_FindRemotes() then
-            Tap_EZ:Notify({ Title = "System", Content = "Remotes refreshed.", Style = "Success", Duration = 2 })
+        Tap_Api = nil
+        local apiOk = Tap_ResolveApi()
+        local remOk = Tap_FindRemotes()
+        if apiOk and remOk then
+            Tap_EZ:Notify({ Title = "System", Content = "Controller and remotes refreshed.", Style = "Success", Duration = 2 })
         else
-            Tap_EZ:Notify({ Title = "System", Content = "Remotes not found yet.", Style = "Warning", Duration = 3 })
+            Tap_EZ:Notify({ Title = "System", Content = "Some modules were not found yet.", Style = "Warning", Duration = 3 })
         end
     end
 })
@@ -444,19 +470,19 @@ task.spawn(function()
 end)
 
 task.spawn(function()
+    while Tap_Running and not Tap_ResolveApi() do task.wait(1) end
+    if Tap_Running then
+        Tap_EZ:Notify({ Title = "Tap Simulator Hub", Content = "TapController loaded.", Style = "Info", Duration = 3 })
+    end
+end)
+
+task.spawn(function()
     while Tap_Running do
-        if Tap_Options.AutoTap and Tap_Remotes.Tap then
-            pcall(function()
-                Tap_Remotes.Tap:FireServer({
-                    ClientSequence = Tap_Seq.Tap,
-                    Auto = false,
-                    Source = "screen",
-                })
-            end)
-            Tap_Seq.Tap += 1
+        if Tap_Options.AutoTap and Tap_Api then
+            pcall(function() Tap_Api:Tap() end)
             task.wait(Tap_Options.TapDelay)
         else
-            task.wait(0.1)
+            task.wait(0.11)
         end
     end
 end)
