@@ -1,5 +1,5 @@
 local LT2_Eazy = loadstring(game:HttpGet("https://raw.githubusercontent.com/akiradv/eazyuilib/refs/heads/main/eazyui.lua"))()
-local LT2_Version = "1.1.1"
+local LT2_Version = "1.1.3"
 local LT2_UIVersion = LT2_Eazy.Version
 
 local LT2_Players = game:GetService("Players")
@@ -15,6 +15,15 @@ if not getsenv or not checkcaller or not hookmetamethod or not debug then
     return
 end
 
+local LT2_Env = _G
+pcall(function()
+    if type(getgenv) == "function" then
+        local g = getgenv()
+        if type(g) == "table" then LT2_Env = g end
+    end
+end)
+if type(LT2_Env.LT2_Cleanup) == "function" then pcall(LT2_Env.LT2_Cleanup) end
+
 warn("[LT2 Hub] Starting v" .. LT2_Version)
 
 local LT2_Flags = {
@@ -22,13 +31,23 @@ local LT2_Flags = {
     Noclip = false, InfJump = false, AutoSell = false, AutoFarm = false,
     StopAutoFarm = false, ManualCutSession = false, TreeSelected = "Generic",
     ChopAmount = 1, DupeCooldown = false, IsCutting = false,
-    Day = false, Night = false, NoFog = false, Shadows = true
+    Day = false, Night = false, NoFog = false, Shadows = true,
+    ReequipAxe = true,
 }
 
 local LT2_OldHooks = {}
 local LT2_Connections = {}
 local LT2_AutoFarmToggle
 local LT2_AutoSellToggle
+local LT2_Window
+local LT2_Running = true
+local LT2_CollideSaved = {}
+local LT2_LightSaved = nil
+
+local function LT2_Track(connection)
+    LT2_Connections[#LT2_Connections + 1] = connection
+    return connection
+end
 
 local function LT2_WaitRemote(parent, name, timeout)
     if not parent then return nil end
@@ -180,6 +199,7 @@ local function LT2_ExpandLand()
     }
 
     for _, offset in ipairs(offsets) do
+        if not LT2_Running then break end
         local targetCFrame = CFrame.new(spos.X + offset[1], spos.Y, spos.Z + offset[2])
         pcall(function()
             LT2_ClientExpandedProperty:FireServer(property, targetCFrame)
@@ -200,6 +220,33 @@ local function LT2_GetTools()
     return t
 end
 
+local function LT2_EquipAxe(axeTool)
+    if not axeTool then return false end
+    local char = LT2_LocalPlayer.Character
+    local hum = LT2_GetHum()
+    if not (char and hum) then return false end
+    if axeTool.Parent == char then return true end
+    local ok = pcall(function()
+        hum:EquipTool(axeTool)
+    end)
+    if not ok then
+        pcall(function()
+            axeTool.Parent = char
+        end)
+    end
+    local deadline = tick() + 1.5
+    while tick() < deadline do
+        if axeTool.Parent == char then return true end
+        task.wait(0.05)
+    end
+    return axeTool.Parent == char
+end
+
+local function LT2_AxeInHand(axeTool)
+    local char = LT2_LocalPlayer.Character
+    return char ~= nil and axeTool ~= nil and axeTool.Parent == char
+end
+
 local function LT2_InstantSell(isAuto)
     local totalCount = 0
     local sellPos = Vector3.new(314.54, -0.5, 86.823)
@@ -208,6 +255,7 @@ local function LT2_InstantSell(isAuto)
     local totalAttempts = 0
 
     while emptyAttempts < 3 and totalAttempts < 30 do
+        if not LT2_Running then break end
         totalAttempts = totalAttempts + 1
         if isAuto and LT2_Flags.StopAutoFarm then break end
         
@@ -404,7 +452,7 @@ local function LT2_StartAutoSell()
     if LT2_AutoSellRunning then return end
     LT2_AutoSellRunning = true
     task.spawn(function()
-        while LT2_Flags.AutoSell do
+        while LT2_Running and LT2_Flags.AutoSell do
             if not LT2_Flags.IsCutting and not LT2_Flags.ManualCutSession then
                 pcall(LT2_InstantSell, true)
             end
@@ -529,7 +577,16 @@ local function LT2_CutTree(treeClass, isAuto)
     hold.Parent = hrp
 
     LT2_Teleport(treeInfo.trunk.CFrame)
-    task.wait(0.1)
+    task.wait(0.2)
+
+    if LT2_Flags.ReequipAxe then
+        if not LT2_EquipAxe(axeTool) then
+            hold:Destroy()
+            LT2_Teleport(oldCFrame)
+            LT2_Flags.IsCutting = false
+            return false, "Axe would not stay in hand."
+        end
+    end
 
     local isDown = false
     local listener
@@ -542,6 +599,7 @@ local function LT2_CutTree(treeClass, isAuto)
                 child.PrimaryPart = woodSection
             end
             for i = 1, 30 do
+                if not LT2_Running then break end
                 if (isAuto and LT2_Flags.StopAutoFarm) or (not isAuto and not LT2_Flags.ManualCutSession) then break end
                 LT2_SafeFire(LT2_ClientRequestOwnership, child)
                 LT2_SafeFire(LT2_ClientIsDragging, child)
@@ -554,8 +612,23 @@ local function LT2_CutTree(treeClass, isAuto)
     end)
 
     local startTime = tick()
+    local equipFails = 0
     while not isDown and tick() - startTime < 60 do
+        if not LT2_Running then break end
         if (isAuto and LT2_Flags.StopAutoFarm) or (not isAuto and not LT2_Flags.ManualCutSession) then break end
+
+        if LT2_Flags.ReequipAxe and not LT2_AxeInHand(axeTool) then
+            if LT2_EquipAxe(axeTool) then
+                equipFails = 0
+                task.wait(0.05)
+            else
+                equipFails = equipFails + 1
+                if equipFails >= 8 then break end
+                task.wait(0.15)
+                continue
+            end
+        end
+
         if targetTree.Parent then
             LT2_SafeFire(LT2_RemoteProxy, targetTree.CutEvent, {
                 tool = axeTool, faceVector = Vector3.new(1, 0, 0), height = 0.32,
@@ -576,8 +649,12 @@ local function LT2_CutTree(treeClass, isAuto)
     LT2_Flags.IsCutting = false
     
     if not isDown then
+        if not LT2_Running then return false, "Stopped" end
         if (isAuto and LT2_Flags.StopAutoFarm) or (not isAuto and not LT2_Flags.ManualCutSession) then
             return false, "Stopped"
+        end
+        if equipFails >= 8 then
+            return false, "Anti-cheat kept unequipping the axe."
         end
         return false, "Timed out. Tree might be unchoppable."
     end
@@ -587,18 +664,20 @@ end
 
 local function LT2_AutoFarmLoop()
     local failCount = 0
-    while LT2_Flags.AutoFarm and not LT2_Flags.StopAutoFarm do
+    while LT2_Running and LT2_Flags.AutoFarm and not LT2_Flags.StopAutoFarm do
         if not LT2_LocalPlayer.Character or not LT2_LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
             LT2_Notify("Farm", "Player died. Waiting for respawn...", "Warning", 3)
             pcall(function() LT2_LocalPlayer.CharacterAdded:Wait() end)
             task.wait(2)
         end
         
+        if not LT2_Running then break end
         if LT2_Flags.StopAutoFarm then break end
         
         local cutSuccess = 0
         
         for i = 1, LT2_Flags.ChopAmount do
+            if not LT2_Running then break end
             if not LT2_Flags.AutoFarm or LT2_Flags.StopAutoFarm then break end
             
             local ok, err = LT2_CutTree(LT2_Flags.TreeSelected, true)
@@ -624,7 +703,7 @@ local function LT2_AutoFarmLoop()
             task.wait(0.5)
         end
         
-        if cutSuccess > 0 and not LT2_Flags.StopAutoFarm then
+        if cutSuccess > 0 and LT2_Running and not LT2_Flags.StopAutoFarm then
             failCount = 0
             task.wait(0.5)
             local sold = LT2_InstantSell(true)
@@ -643,38 +722,43 @@ local function LT2_AutoFarmLoop()
 end
 
 LT2_OldHooks.namecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
-    if getnamecallmethod() == "Kick" then return task.wait(9e9) end
-    if tostring(self) == "Ban" or tostring(self) == "AddLog" then return true end
+    if LT2_Running then
+        if getnamecallmethod() == "Kick" then return task.wait(9e9) end
+        if tostring(self) == "Ban" or tostring(self) == "AddLog" then return true end
+    end
     return LT2_OldHooks.namecall(self, ...)
 end))
 
 local function LT2_SetupCharacter(char)
     local hum = char:WaitForChild("Humanoid")
-    hum:GetPropertyChangedSignal("WalkSpeed"):Connect(function()
+    LT2_Track(hum:GetPropertyChangedSignal("WalkSpeed"):Connect(function()
+        if not LT2_Running then return end
         if hum.WalkSpeed ~= LT2_Flags.WalkSpeed and LT2_Flags.WalkSpeed > 16 then
             hum.WalkSpeed = LT2_Flags.WalkSpeed
         end
-    end)
-    hum:GetPropertyChangedSignal("JumpPower"):Connect(function()
+    end))
+    LT2_Track(hum:GetPropertyChangedSignal("JumpPower"):Connect(function()
+        if not LT2_Running then return end
         if hum.JumpPower ~= LT2_Flags.JumpPower and LT2_Flags.JumpPower > 50 then
             hum.JumpPower = LT2_Flags.JumpPower
         end
-    end)
+    end))
     if LT2_Flags.WalkSpeed > 16 then hum.WalkSpeed = LT2_Flags.WalkSpeed end
     if LT2_Flags.JumpPower > 50 then hum.JumpPower = LT2_Flags.JumpPower end
 end
 
-LT2_LocalPlayer.CharacterAdded:Connect(LT2_SetupCharacter)
+LT2_Track(LT2_LocalPlayer.CharacterAdded:Connect(LT2_SetupCharacter))
 if LT2_LocalPlayer.Character then LT2_SetupCharacter(LT2_LocalPlayer.Character) end
 
-LT2_UserInputService.InputBegan:Connect(function(input, gpe)
+LT2_Track(LT2_UserInputService.InputBegan:Connect(function(input, gpe)
+    if not LT2_Running then return end
     if gpe or input.UserInputType ~= Enum.UserInputType.MouseButton1 or not LT2_UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then return end
     local hrp = LT2_GetHRP()
     if hrp then
         local mouse = LT2_LocalPlayer:GetMouse()
         LT2_Teleport(CFrame.new(mouse.Hit.Position + Vector3.new(0, hrp.Size.Y, 0)))
     end
-end)
+end))
 
 local LT2_FlyBV, LT2_FlyBG, LT2_FlyConn
 local function LT2_StartFly()
@@ -690,6 +774,7 @@ local function LT2_StartFly()
     LT2_FlyBG.P = 1e4
     LT2_FlyBG.Parent = hrp
     LT2_FlyConn = LT2_RunService.Heartbeat:Connect(function()
+        if not LT2_Running then return end
         if not LT2_Flags.Fly or not LT2_FlyBV or not LT2_FlyBV.Parent then return end
         local mv = Vector3.zero
         local cam = LT2_Workspace.CurrentCamera
@@ -712,25 +797,31 @@ local function LT2_StopFly()
     if hum then hum.PlatformStand = false end
 end
 
-LT2_UserInputService.JumpRequest:Connect(function()
+LT2_Track(LT2_UserInputService.JumpRequest:Connect(function()
+    if not LT2_Running then return end
     if LT2_Flags.InfJump and LT2_LocalPlayer.Character then
         LT2_LocalPlayer.Character:FindFirstChildOfClass("Humanoid"):ChangeState(Enum.HumanoidStateType.Jumping)
     end
-end)
+end))
 
-LT2_RunService.Stepped:Connect(function()
+LT2_Track(LT2_RunService.Stepped:Connect(function()
+    if not LT2_Running then return end
     if not LT2_Flags.Noclip then return end
     local c = LT2_LocalPlayer.Character
     if not c then return end
     for _, p in pairs(c:GetDescendants()) do
-        if p:IsA("BasePart") and p.CanCollide then p.CanCollide = false end
+        if p:IsA("BasePart") and p.CanCollide then
+            if LT2_CollideSaved[p] == nil then LT2_CollideSaved[p] = p.CanCollide end
+            p.CanCollide = false
+        end
     end
-end)
+end))
 
 local vu
 pcall(function() vu = game:GetService("VirtualUser") end)
 if vu then
     LT2_Connections[#LT2_Connections + 1] = LT2_LocalPlayer.Idled:Connect(function()
+        if not LT2_Running then return end
         vu:Button2Down(Vector2.new(0, 0), LT2_Workspace.CurrentCamera.CFrame)
         task.wait(1)
         vu:Button2Up(Vector2.new(0, 0), LT2_Workspace.CurrentCamera.CFrame)
@@ -786,17 +877,19 @@ local function LT2_AxeDupe()
     
     task.spawn(function()
         for i = 60, 1, -1 do
+            if not LT2_Running then break end
             LT2_Notify("Axe Dupe", "Cooldown: " .. i .. "s", "Info", 1)
             task.wait(1)
         end
         LT2_Flags.DupeCooldown = false
-        LT2_Notify("Axe Dupe", "Ready!", "Success", 3)
+        if LT2_Running then
+            LT2_Notify("Axe Dupe", "Ready!", "Success", 3)
+        end
     end)
 end
 
 local LT2_Locations = {
     { "Wood R Us", CFrame.new(264, 3, 57) },
-    { "Land Store", CFrame.new(111, 11, -987) },
     { "Links Logic", CFrame.new(114, 3, -611) },
     { "Volcano", CFrame.new(-1585, 625, 1140) },
     { "Swamp", CFrame.new(-1209, 138, -801) },
@@ -805,9 +898,70 @@ local LT2_Locations = {
     { "Spawn", CFrame.new(0, 5, 0) },
 }
 
+LT2_LightSaved = {
+    TimeOfDay = LT2_Lighting.TimeOfDay,
+    FogEnd = LT2_Lighting.FogEnd,
+    GlobalShadows = LT2_Lighting.GlobalShadows,
+}
+
+local function LT2_Unload()
+    if not LT2_Running then return end
+    LT2_Running = false
+
+    LT2_Flags.AutoFarm = false
+    LT2_Flags.StopAutoFarm = true
+    LT2_Flags.AutoSell = false
+    LT2_Flags.ManualCutSession = false
+    LT2_Flags.Noclip = false
+    LT2_Flags.InfJump = false
+    LT2_Flags.Fly = false
+    LT2_Flags.Day = false
+    LT2_Flags.Night = false
+    LT2_Flags.NoFog = false
+
+    LT2_StopFly()
+
+    for part, saved in pairs(LT2_CollideSaved) do
+        if part.Parent then
+            pcall(function() part.CanCollide = saved end)
+        end
+    end
+    LT2_CollideSaved = {}
+
+    if LT2_LightSaved then
+        pcall(function()
+            LT2_Lighting.TimeOfDay = LT2_LightSaved.TimeOfDay
+            LT2_Lighting.FogEnd = LT2_LightSaved.FogEnd
+            LT2_Lighting.GlobalShadows = LT2_LightSaved.GlobalShadows
+        end)
+    end
+
+    if LT2_OldHooks.namecall then
+        pcall(hookmetamethod, game, "__namecall", LT2_OldHooks.namecall)
+        LT2_OldHooks.namecall = nil
+    end
+
+    for _, c in pairs(LT2_Connections) do
+        pcall(function() c:Disconnect() end)
+    end
+    LT2_Connections = {}
+
+    local hum = LT2_GetHum()
+    if hum then
+        pcall(function()
+            hum.WalkSpeed = 16
+            hum.JumpPower = 50
+        end)
+    end
+
+    LT2_Env.LT2_Cleanup = nil
+    LT2_Notify("Settings", "Unloaded.", "Success", 3)
+    task.delay(0.4, function() pcall(function() LT2_Window:Destroy() end) end)
+end
+
 warn("[LT2 Hub] Creating window...")
 
-local LT2_Window = LT2_Eazy:CreateWindow({
+LT2_Window = LT2_Eazy:CreateWindow({
     Name = "LT2 Hub",
     SubTitle = "by AkiraDev | v" .. LT2_Version,
     Size = UDim2.fromOffset(660, 560),
@@ -871,6 +1025,12 @@ LT2_Tabs.Local:AddKeybind({
 
 LT2_Tabs.Local:AddToggle({ Title = "Noclip", Description = "Walk through walls", Flag = "LT2_Noclip", Default = false, Callback = function(v)
     LT2_Flags.Noclip = v
+    if not v then
+        for part, saved in pairs(LT2_CollideSaved) do
+            if part.Parent then pcall(function() part.CanCollide = saved end) end
+        end
+        LT2_CollideSaved = {}
+    end
 end })
 
 LT2_Tabs.Local:AddToggle({ Title = "Infinite Jump", Description = "Jump in midair", Flag = "LT2_InfJump", Default = false, Callback = function(v)
@@ -899,6 +1059,15 @@ local LT2_TreeDropdown = LT2_Tabs.Tree:AddDropdown({
 LT2_Tabs.Tree:AddSlider({ Title = "Chop Quantity", Description = "How many trees to cut per cycle", Min = 1, Max = 50, Default = 1, Step = 1, Flag = "LT2_ChopAmount", Callback = function(v)
     LT2_Flags.ChopAmount = v
 end })
+
+LT2_Tabs.Tree:AddToggle({
+    Title = "Re-equip Axe After Teleport",
+    Description = "The game unequips your axe when you teleport. This puts it back in your hand before each hit.",
+    Flag = "LT2_ReequipAxe", Default = true,
+    Callback = function(v)
+        LT2_Flags.ReequipAxe = v
+    end,
+})
 
 LT2_Tabs.Tree:AddButton({ 
     Title = "Bring & Cut Trees", Description = "Click to start, click again to stop",
@@ -1039,7 +1208,11 @@ end })
 
 LT2_Tabs.Environment:AddToggle({ Title = "No Fog", Description = "Removes fog", Flag = "LT2_NoFog", Default = false, Callback = function(v)
     LT2_Flags.NoFog = v
-    if v then LT2_Lighting.FogEnd = 100000 end
+    if v then
+        LT2_Lighting.FogEnd = 100000
+    elseif LT2_LightSaved then
+        LT2_Lighting.FogEnd = LT2_LightSaved.FogEnd
+    end
 end })
 
 LT2_Tabs.Environment:AddToggle({ Title = "Shadows", Description = "Toggle global shadows", Flag = "LT2_Shadows", Default = true, Callback = function(v)
@@ -1047,21 +1220,27 @@ LT2_Tabs.Environment:AddToggle({ Title = "Shadows", Description = "Toggle global
     LT2_Lighting.GlobalShadows = v
 end })
 
-LT2_Lighting:GetPropertyChangedSignal("TimeOfDay"):Connect(function()
+LT2_Track(LT2_Lighting:GetPropertyChangedSignal("TimeOfDay"):Connect(function()
+    if not LT2_Running then return end
     if LT2_Flags.Day then
         LT2_Lighting.TimeOfDay = "12:00:00"
     elseif LT2_Flags.Night then
         LT2_Lighting.TimeOfDay = "00:00:00"
     end
-end)
+end))
 
-LT2_Lighting:GetPropertyChangedSignal("FogEnd"):Connect(function()
+LT2_Track(LT2_Lighting:GetPropertyChangedSignal("FogEnd"):Connect(function()
+    if not LT2_Running then return end
     if LT2_Flags.NoFog then
         LT2_Lighting.FogEnd = 100000
     end
-end)
+end))
 
 LT2_Tabs.Teleport:AddSection({ Title = "locations" })
+LT2_Tabs.Teleport:AddParagraph({
+    Title = "Note",
+    Content = "These cordinates are taken from Green Hub. Full details about these locations are in the Credits tab.",
+})
 for _, loc in pairs(LT2_Locations) do
     LT2_Tabs.Teleport:AddButton({
         Title = loc[1], Description = "Teleport to " .. loc[1], ButtonText = "Go",
@@ -1075,12 +1254,7 @@ for _, loc in pairs(LT2_Locations) do
 end
 
 LT2_Tabs.Settings:AddSection({ Title = "safety" })
-LT2_Tabs.Settings:AddButton({ Title = "Unload Script", Description = "Restore hooks", ButtonText = "Unload", Callback = function()
-    if LT2_OldHooks.namecall then hookmetamethod(game, "__namecall", function(...) return LT2_OldHooks.namecall(...) end) end
-    for _, c in pairs(LT2_Connections) do pcall(function() c:Disconnect() end) end
-    LT2_StopFly()
-    LT2_Notify("Settings", "Unloaded.", "Success", 3)
-end })
+LT2_Tabs.Settings:AddButton({ Title = "Unload Script", Description = "Restore hooks", ButtonText = "Unload", Callback = LT2_Unload })
 
 LT2_Window:BuildConfigSection(LT2_Tabs.Settings)
 
@@ -1088,7 +1262,16 @@ LT2_Tabs.Credits:AddSection({ Title = "about" })
 LT2_Tabs.Credits:AddParagraph({ Title = "LT2 Hub v" .. LT2_Version, Content = "Utility suite for Lumber Tycoon 2." })
 LT2_Tabs.Credits:AddParagraph({ Title = "Developer", Content = "AkiraDev — github.com/akiradv" })
 LT2_Tabs.Credits:AddParagraph({ Title = "Interface", Content = "Eazy UI " .. LT2_UIVersion .. " by AkiraDev" })
-LT2_Tabs.Credits:AddParagraph({ Title = "Credits", Content = "Open source community." })
+
+LT2_Tabs.Credits:AddSection({ Title = "special thanks" })
+LT2_Tabs.Credits:AddParagraph({ Title = "Modded (modded4mz)", Content = "For the constant support, encouraging me to build this, helping with multiple parts of the script, providing the logic for the Axe Dupe, and the force-equip approach that fixed cutting after the anti-cheat update." })
+
+LT2_Tabs.Credits:AddSection({ Title = "community credits" })
+LT2_Tabs.Credits:AddParagraph({ Title = "Green Hub", Content = "Teleport coordinates taken from their legacy release. That version was rushed and some coordinates are outdated. Pastebin: https://pastebin.com/raw/Z6sv49kN" })
+LT2_Tabs.Credits:AddParagraph({ Title = "Juice Hub", Content = "Free Land logic, and their cutting code was read to understand the mechanic before writing my own. GitHub: github.com/incelsub/Juice-Hub" })
+LT2_Tabs.Credits:AddParagraph({ Title = "Kron Hub", Content = "Sell method inspiration. No code was taken, their script is obfuscated. I built my own sell and cut engine inspired by their efficiency. Site: kronhub.xyz" })
+
+LT2_Env.LT2_Cleanup = LT2_Unload
 
 warn("[LT2 Hub] Loaded v" .. LT2_Version)
 LT2_Notify("LT2 Hub", "Loaded v" .. LT2_Version, "Success", 3)
