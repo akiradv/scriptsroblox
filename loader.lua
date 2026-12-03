@@ -4,8 +4,24 @@ local ID = game.PlaceId
 local UNIVERSE_ID = game.GameId
 local RequestURL = URL .. "?t=" .. tostring(tick())
 
-local ok, raw = pcall(function() return game:HttpGet(RequestURL) end)
-if not ok or not raw or #raw == 0 then
+local RawHttpGet = game.HttpGet
+
+local function Fetch(url)
+    if RawHttpGet then
+        local ok, res = pcall(RawHttpGet, game, url)
+        if ok and type(res) == "string" and #res > 0 then
+            return res
+        end
+    end
+    local ok2, res2 = pcall(function() return game:HttpGet(url) end)
+    if ok2 and type(res2) == "string" and #res2 > 0 then
+        return res2
+    end
+    return nil
+end
+
+local raw = Fetch(RequestURL)
+if not raw or #raw == 0 then
     warn("loader: failed to fetch scripts.json")
     return
 end
@@ -47,10 +63,8 @@ if not match and UNIVERSE_ID and UNIVERSE_ID > 0 then
 end
 
 if not match and UNIVERSE_ID and UNIVERSE_ID > 0 then
-    local okApi, res = pcall(function() 
-        return game:HttpGet("https://games.roblox.com/v1/games?universeIds=" .. tostring(UNIVERSE_ID)) 
-    end)
-    if okApi and res then
+    local res = Fetch("https://games.roblox.com/v1/games?universeIds=" .. tostring(UNIVERSE_ID))
+    if res then
         local okJson, data = pcall(function() 
             return game:GetService("HttpService"):JSONDecode(res) 
         end)
@@ -62,9 +76,9 @@ end
 
 if match then
     local url = match.loadstring:match("https?://[^'\"]+")
-    local ok2, code = pcall(function() return game:HttpGet(url .. "?t=" .. tostring(tick())) end)
+    local code = Fetch(url .. "?t=" .. tostring(tick()))
     
-    if ok2 and code and #code > 0 then
+    if code and #code > 0 then
         local func, err = loadstring(code)
         if func then
             func()
