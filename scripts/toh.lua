@@ -1,5 +1,5 @@
 local TOH_Eazy = loadstring(game:HttpGet("https://raw.githubusercontent.com/akiradv/eazyuilib/refs/heads/main/eazyui.lua"))()
-local TOH_Version = "1.0.2"
+local TOH_Version = "1.0.1"
 local TOH_UIVersion = TOH_Eazy.Version
 local TOH_Players = game:GetService("Players")
 local TOH_LocalPlayer = TOH_Players.LocalPlayer
