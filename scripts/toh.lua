@@ -1,7 +1,6 @@
 local TOH_Eazy = loadstring(game:HttpGet("https://raw.githubusercontent.com/akiradv/eazyuilib/refs/heads/main/eazyui.lua"))()
-local TOH_Version = "1.0.0"
+local TOH_Version = "1.0.2"
 local TOH_UIVersion = TOH_Eazy.Version
-
 local TOH_Players = game:GetService("Players")
 local TOH_LocalPlayer = TOH_Players.LocalPlayer
 local TOH_Workspace = game:GetService("Workspace")
@@ -11,8 +10,35 @@ local TOH_Lighting = game:GetService("Lighting")
 local TOH_TeleportService = game:GetService("TeleportService")
 local TOH_CollectionService = game:GetService("CollectionService")
 local TOH_VirtualUser = game:GetService("VirtualUser")
+local TOH_StarterPlayer = game:GetService("StarterPlayer")
 
 if not game:IsLoaded() then game.Loaded:Wait() end
+
+local TOH_KickHooked = false
+
+local function TOH_Get(parent, name, mute)
+    local obj = parent and (parent:FindFirstChild(name) or parent:WaitForChild(name, 5))
+    if obj or mute then return obj end
+    error(("'%s' Not Found."):format(name), 2)
+end
+
+pcall(function()
+    local old
+    old = hookmetamethod(game, "__namecall", function(self, ...)
+        if self == TOH_LocalPlayer and getnamecallmethod() == "Kick" then
+            return task.wait(9e9)
+        end
+        return old(self, ...)
+    end)
+    TOH_KickHooked = true
+end)
+
+pcall(function()
+    local TOH_ACScript = TOH_Get(TOH_Get(TOH_LocalPlayer, "PlayerScripts"), "LocalScript")
+    TOH_ACScript:Destroy()
+    TOH_ACScript = TOH_Get(TOH_Get(TOH_StarterPlayer, "StarterPlayerScripts"), "LocalScript")
+    TOH_ACScript:Destroy()
+end)
 
 local TOH_Env = _G
 pcall(function()
@@ -36,6 +62,7 @@ if type(TOH_Config) ~= "table" then
     }
     TOH_Env.TOH_Config = TOH_Config
 end
+
 if TOH_Config.Noclip == nil then TOH_Config.Noclip = false end
 
 local TOH_Running = true
@@ -49,6 +76,9 @@ local TOH_ESP = { players = {}, kill = {} }
 local TOH_LookSaved = {}
 local TOH_NextTick = 0
 local TOH_KillESPRange = 25
+local TOH_StatSaved = nil
+local TOH_KorbloxMeshId = "rbxassetid://101851696"
+local TOH_KorbloxColor = Color3.fromRGB(64, 64, 64)
 
 local function TOH_Track(connection)
     table.insert(TOH_Connections, connection)
@@ -149,11 +179,28 @@ end
 local function TOH_ApplyStats()
     local hum = TOH_Humanoid()
     if not hum then return end
-    if TOH_Config.WalkSpeed > 16 and hum.WalkSpeed ~= TOH_Config.WalkSpeed then
+    if not TOH_StatSaved then
+        TOH_StatSaved = {
+            walkSpeed = hum.WalkSpeed,
+            jumpPower = hum.JumpPower,
+            jumpHeight = hum.JumpHeight,
+        }
+    end
+    if hum.WalkSpeed ~= TOH_Config.WalkSpeed then
         hum.WalkSpeed = TOH_Config.WalkSpeed
     end
-    if TOH_Config.JumpPower > 50 and hum.JumpPower ~= TOH_Config.JumpPower then
-        hum.JumpPower = TOH_Config.JumpPower
+    if hum.UseJumpPower then
+        if hum.JumpPower ~= TOH_Config.JumpPower then
+            hum.JumpPower = TOH_Config.JumpPower
+        end
+    else
+        local gravity = TOH_Workspace.Gravity
+        if gravity > 0 then
+            local height = (TOH_Config.JumpPower * TOH_Config.JumpPower) / (2 * gravity)
+            if math.abs(hum.JumpHeight - height) > 0.05 then
+                hum.JumpHeight = height
+            end
+        end
     end
 end
 
@@ -277,7 +324,6 @@ local function TOH_UpdateESP()
     else
         TOH_ClearESP("players")
     end
-
     if TOH_Config.ESPKill then
         local root = TOH_Root()
         local origin = root and root.Position or Vector3.zero
@@ -289,12 +335,60 @@ local function TOH_UpdateESP()
         end
         table.sort(list, function(a, b) return a.dist < b.dist end)
         local wanted = {}
-        for index = 1, math.min(#list, TOH_KillESPRange) do
+        local budget = 31
+        if TOH_Config.ESPPlayers then
+            budget = budget - math.max(0, #TOH_Players:GetPlayers() - 1)
+        end
+        local limit = math.min(TOH_KillESPRange, math.max(0, budget))
+        for index = 1, math.min(#list, limit) do
             wanted[list[index].part] = true
         end
         TOH_SyncESP("kill", wanted, Color3.fromRGB(235, 70, 70))
     else
         TOH_ClearESP("kill")
+    end
+end
+
+local function TOH_LegParts(char)
+    local r6 = char:FindFirstChild("Right Leg")
+    if r6 and r6:IsA("BasePart") then return { r6 } end
+    local list = {}
+    for _, name in ipairs({ "RightUpperLeg", "RightLowerLeg", "RightFoot" }) do
+        local part = char:FindFirstChild(name)
+        if part and part:IsA("BasePart") then list[#list + 1] = part end
+    end
+    return list
+end
+
+local function TOH_SaveLook(part)
+    local existing = TOH_LookSaved[part]
+    if existing then return existing end
+    local saved = {
+        transparency = part.Transparency,
+        color = part.Color,
+    }
+    if part:IsA("MeshPart") then
+        saved.meshId = part.MeshId
+        saved.textureId = part.TextureID
+    end
+    local face = part:FindFirstChild("face")
+    if face and face:IsA("Decal") then
+        saved.face = face
+        saved.faceTransparency = face.Transparency
+    end
+    TOH_LookSaved[part] = saved
+    return saved
+end
+
+local function TOH_RestoreLook(part, saved)
+    part.Transparency = saved.transparency
+    part.Color = saved.color
+    if part:IsA("MeshPart") then
+        if part.MeshId ~= saved.meshId then part.MeshId = saved.meshId end
+        if part.TextureID ~= saved.textureId then part.TextureID = saved.textureId end
+    end
+    if saved.face and saved.face.Parent then
+        saved.face.Transparency = saved.faceTransparency
     end
 end
 
@@ -304,22 +398,12 @@ local function TOH_ApplyAppearance()
 
     local head = char:FindFirstChild("Head")
     if head and head:IsA("BasePart") then
-        if TOH_LookSaved[head] == nil then
-            local face = head:FindFirstChild("face")
-            TOH_LookSaved[head] = {
-                transparency = head.Transparency,
-                face = face,
-                faceTransparency = face and face:IsA("Decal") and face.Transparency or nil,
-            }
-        end
-        local saved = TOH_LookSaved[head]
+        local saved = TOH_SaveLook(head)
         local mesh = head:FindFirstChild("TOH_HeadlessMesh")
         if TOH_Config.Headless then
             head.Transparency = 1
-            if saved.face and saved.face.Parent and saved.face:IsA("Decal") then
-                saved.face.Transparency = 1
-            end
-            if not mesh then
+            if saved.face and saved.face.Parent then saved.face.Transparency = 1 end
+            if not mesh and not head:IsA("MeshPart") then
                 mesh = Instance.new("SpecialMesh")
                 mesh.Name = "TOH_HeadlessMesh"
                 mesh.MeshType = Enum.MeshType.FileMesh
@@ -328,32 +412,35 @@ local function TOH_ApplyAppearance()
                 mesh.Parent = head
             end
         else
-            head.Transparency = saved.transparency
-            if saved.face and saved.face.Parent and saved.face:IsA("Decal") and saved.faceTransparency then
-                saved.face.Transparency = saved.faceTransparency
-            end
+            TOH_RestoreLook(head, saved)
             if mesh then mesh:Destroy() end
         end
     end
 
-    local leg = char:FindFirstChild("Right Leg") or char:FindFirstChild("RightUpperLeg")
-    if leg and leg:IsA("BasePart") then
-        if TOH_LookSaved[leg] == nil then
-            TOH_LookSaved[leg] = { color = leg.Color }
-        end
-        local mesh = leg:FindFirstChild("TOH_KorbloxMesh")
+    local legs = TOH_LegParts(char)
+    for index, part in ipairs(legs) do
+        local saved = TOH_SaveLook(part)
+        local mesh = part:FindFirstChild("TOH_KorbloxMesh")
         if TOH_Config.Korblox then
-            leg.Color = Color3.fromRGB(64, 64, 64)
-            if not mesh then
-                mesh = Instance.new("SpecialMesh")
-                mesh.Name = "TOH_KorbloxMesh"
-                mesh.MeshType = Enum.MeshType.FileMesh
-                mesh.MeshId = "rbxassetid://101851696"
-                mesh.Scale = Vector3.new(1.05, 1.05, 1.05)
-                mesh.Parent = leg
+            if index == 1 then
+                part.Transparency = saved.transparency
+                part.Color = TOH_KorbloxColor
+                if part:IsA("MeshPart") then
+                    if part.MeshId ~= TOH_KorbloxMeshId then part.MeshId = TOH_KorbloxMeshId end
+                    if part.TextureID ~= "" then part.TextureID = "" end
+                elseif not mesh then
+                    mesh = Instance.new("SpecialMesh")
+                    mesh.Name = "TOH_KorbloxMesh"
+                    mesh.MeshType = Enum.MeshType.FileMesh
+                    mesh.MeshId = TOH_KorbloxMeshId
+                    mesh.Scale = Vector3.new(1.05, 1.05, 1.05)
+                    mesh.Parent = part
+                end
+            else
+                part.Transparency = 1
             end
         else
-            leg.Color = TOH_LookSaved[leg].color
+            TOH_RestoreLook(part, saved)
             if mesh then mesh:Destroy() end
         end
     end
@@ -362,11 +449,7 @@ end
 local function TOH_RestoreAppearance()
     for part, saved in pairs(TOH_LookSaved) do
         if part.Parent then
-            if saved.transparency ~= nil then part.Transparency = saved.transparency end
-            if saved.color then part.Color = saved.color end
-            if saved.face and saved.face.Parent and saved.faceTransparency then
-                saved.face.Transparency = saved.faceTransparency
-            end
+            pcall(TOH_RestoreLook, part, saved)
         end
         TOH_LookSaved[part] = nil
     end
@@ -420,8 +503,6 @@ local function TOH_Unload()
     TOH_Config.ESPKill = false
     TOH_Config.Headless = false
     TOH_Config.Korblox = false
-    TOH_Config.WalkSpeed = 16
-    TOH_Config.JumpPower = 50
     TOH_RestoreKill()
     TOH_RestoreNoclip()
     TOH_ApplyLighting()
@@ -432,17 +513,20 @@ local function TOH_Unload()
     local cam = TOH_Workspace.CurrentCamera
     if cam then cam.FieldOfView = 70 end
     local hum = TOH_Humanoid()
-    if hum then
+    if hum and TOH_StatSaved then
         pcall(function()
-            hum.WalkSpeed = 16
-            hum.JumpPower = 50
+            hum.WalkSpeed = TOH_StatSaved.walkSpeed
+            hum.JumpPower = TOH_StatSaved.jumpPower
+            hum.JumpHeight = TOH_StatSaved.jumpHeight
         end)
     end
+    TOH_StatSaved = nil
     for _, connection in ipairs(TOH_Connections) do
         pcall(function() connection:Disconnect() end)
     end
     TOH_Connections = {}
     TOH_Env.TOH_Cleanup = nil
+    TOH_Env.TOH_Unload = nil
     TOH_Notify("ToH Hub", "Unloaded.", "Success", 3)
     task.delay(0.4, function() pcall(function() TOH_Window:Destroy() end) end)
 end
@@ -471,6 +555,7 @@ TOH_Track(TOH_LocalPlayer.CharacterAdded:Connect(function()
     if not TOH_Running then return end
     TOH_LookSaved = {}
     TOH_CollideSaved = {}
+    TOH_StatSaved = nil
     TOH_ApplyStats()
     TOH_ApplyAppearance()
     if TOH_Config.Noclip then TOH_ApplyNoclip() end
@@ -533,13 +618,11 @@ TOH_Tabs.Main:AddParagraph({
     Title = "Local & Security",
     Content = "This script is 100% Open Source and runs locally on your executor. The code is open to ensure total transparency, security, and community trust.",
 })
-
 TOH_Tabs.Main:AddSection({ Title = "information" })
 TOH_Tabs.Main:AddParagraph({
     Title = "Version Info",
     Content = "Script: v" .. TOH_Version .. "\nUI Library: Eazy UI " .. tostring(TOH_UIVersion) .. "\nDeveloper: AkiraDev\nGitHub: github.com/akiradv",
 })
-
 TOH_Tabs.Main:AddSection({ Title = "community" })
 TOH_Tabs.Main:AddButton({
     Title = "Join Discord",
@@ -555,7 +638,6 @@ TOH_Tabs.Main:AddButton({
         end
     end,
 })
-
 TOH_Tabs.Main:AddSection({ Title = "protection" })
 TOH_Tabs.Main:AddToggle({
     Title = "Kill Brick Immunity",
@@ -576,26 +658,24 @@ TOH_Tabs.Movement:AddToggle({
 TOH_Tabs.Movement:AddSlider({
     Title = "Jump Power",
     Description = "How high each jump goes",
-    Min = 50, Max = 120, Default = TOH_Config.JumpPower, Step = 1,
+    Min = 10, Max = 120, Default = TOH_Config.JumpPower, Step = 1,
     Flag = "TOH_JumpPower",
     Callback = function(value)
         TOH_Config.JumpPower = value
         TOH_ApplyStats()
     end,
 })
-
 TOH_Tabs.Movement:AddSection({ Title = "speed" })
 TOH_Tabs.Movement:AddSlider({
     Title = "Walk Speed",
     Description = "How fast you run",
-    Min = 16, Max = 60, Default = TOH_Config.WalkSpeed, Step = 1,
+    Min = 4, Max = 60, Default = TOH_Config.WalkSpeed, Step = 1,
     Flag = "TOH_WalkSpeed",
     Callback = function(value)
         TOH_Config.WalkSpeed = value
         TOH_ApplyStats()
     end,
 })
-
 TOH_Tabs.Movement:AddSection({ Title = "collision" })
 TOH_Tabs.Movement:AddToggle({
     Title = "Noclip",
@@ -604,11 +684,10 @@ TOH_Tabs.Movement:AddToggle({
     Default = TOH_Config.Noclip,
     Callback = function(state) TOH_SetNoclip(state) end,
 })
-
 TOH_Tabs.Movement:AddSection({ Title = "finish" })
 TOH_Tabs.Movement:AddParagraph({
     Title = "Warning",
-    Content = "Teleporting is detected by the tower and can kick you from the server. Use an alternate account if you try this.",
+    Content = "Teleporting is detected by the tower and can kick or ban you. The kick bypass only covers client-side kicks, not server-side moderation. Use an alternate account if you try this.",
 })
 TOH_Tabs.Movement:AddButton({
     Title = "Teleport to Finish",
@@ -645,7 +724,6 @@ TOH_Tabs.Visuals:AddSlider({
     Flag = "TOH_FOV",
     Callback = function(value) TOH_SetFOV(value) end,
 })
-
 TOH_Tabs.Visuals:AddSection({ Title = "esp" })
 TOH_Tabs.Visuals:AddToggle({
     Title = "ESP Players",
@@ -667,7 +745,6 @@ TOH_Tabs.Visuals:AddToggle({
         TOH_UpdateESP()
     end,
 })
-
 TOH_Tabs.Visuals:AddSection({ Title = "avatar" })
 TOH_Tabs.Visuals:AddToggle({
     Title = "Headless",
@@ -698,7 +775,6 @@ TOH_Tabs.Server:AddToggle({
     Default = TOH_Config.AntiAFK,
     Callback = function(state) TOH_Config.AntiAFK = state end,
 })
-
 TOH_Tabs.Server:AddSection({ Title = "server" })
 TOH_Tabs.Server:AddButton({
     Title = "Rejoin",
@@ -735,7 +811,7 @@ TOH_Window:BuildConfigSection(TOH_Tabs.Settings)
 TOH_Tabs.Credits:AddSection({ Title = "credits" })
 TOH_Tabs.Credits:AddParagraph({
     Title = "Development",
-    Content = "Developer: AkiraDev\nGitHub: github.com/akiradv\nDiscord: discord.gg/9VE4PXFDSg\n\nUI Library: Eazy UI " .. tostring(TOH_UIVersion) .. " by AkiraDev",
+    Content = "Developer: AkiraDev\nGitHub: github.com/akiradv\nDiscord: discord.gg/9VE4PXFDSg\n\nUI Library: Eazy UI " .. tostring(TOH_UIVersion) .. " by AkiraDev\n\nKick bypass method: modded4mz",
 })
 
 TOH_Env.TOH_Cleanup = TOH_Unload
@@ -749,4 +825,4 @@ TOH_SetFOV(TOH_Config.FOV)
 TOH_ApplyAppearance()
 TOH_UpdateESP()
 
-TOH_Notify("ToH Hub", "v" .. TOH_Version .. " loaded successfully", "Success", 3)
+TOH_Notify("ToH Hub", "v" .. TOH_Version .. " loaded\nKick hook: " .. (TOH_KickHooked and "active" or "unavailable"), "Success", 4)
