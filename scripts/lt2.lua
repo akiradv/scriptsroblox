@@ -1,5 +1,5 @@
 local LT2_Eazy = loadstring(game:HttpGet("https://raw.githubusercontent.com/akiradv/eazyuilib/refs/heads/main/eazyui.lua"))()
-local LT2_Version = "1.1.3"
+local LT2_Version = "1.1.4"
 local LT2_UIVersion = LT2_Eazy.Version
 
 local LT2_Players = game:GetService("Players")
@@ -30,7 +30,7 @@ local LT2_Flags = {
     WalkSpeed = 16, JumpPower = 50, Fly = false, FlySpeed = 60,
     Noclip = false, InfJump = false, AutoSell = false, AutoFarm = false,
     StopAutoFarm = false, ManualCutSession = false, TreeSelected = "Generic",
-    ChopAmount = 1, DupeCooldown = false, IsCutting = false,
+    ChopAmount = 1, IsCutting = false,
     Day = false, Night = false, NoFog = false, Shadows = true,
     ReequipAxe = true,
 }
@@ -161,7 +161,7 @@ local function LT2_FreeLand()
     end
     local property = LT2_GetProperty()
     if not property then return LT2_Notify("Land", "No free land found.", "Warning", 3) end
-    
+
     LT2_SafeInvoke(LT2_SetPropertyPurchasingValue, true)
     LT2_SafeFire(LT2_ClientPurchasedProperty, property, property.OriginSquare.Position)
     LT2_SafeInvoke(LT2_SetPropertyPurchasingValue, false)
@@ -176,7 +176,7 @@ local function LT2_ExpandLand()
         LT2_Notify("Land", "You need to own a land first!", "Warning", 3)
         return
     end
-    
+
     local originSquare = property:FindFirstChild("OriginSquare")
     if not originSquare then
         LT2_Notify("Land", "OriginSquare not found.", "Error", 3)
@@ -206,7 +206,7 @@ local function LT2_ExpandLand()
         end)
         task.wait(0.05)
     end
-    
+
     LT2_Notify("Land", "Max Land executed.", "Success", 3)
 end
 
@@ -258,7 +258,7 @@ local function LT2_InstantSell(isAuto)
         if not LT2_Running then break end
         totalAttempts = totalAttempts + 1
         if isAuto and LT2_Flags.StopAutoFarm then break end
-        
+
         local targets = {}
         local logModels = LT2_Workspace:FindFirstChild("LogModels")
         local playerModels = LT2_Workspace:FindFirstChild("PlayerModels")
@@ -288,7 +288,7 @@ local function LT2_InstantSell(isAuto)
             for _, model in ipairs(targets) do
                 if isAuto and LT2_Flags.StopAutoFarm then break end
                 totalCount = totalCount + 1
-                
+
                 local sections = {}
                 for _, part in ipairs(model:GetDescendants()) do
                     if part:IsA("BasePart") and part.Name == "WoodSection" then
@@ -298,8 +298,8 @@ local function LT2_InstantSell(isAuto)
 
                 for _, section in ipairs(sections) do
                     if isAuto and LT2_Flags.StopAutoFarm then break end
-                    if not section.Parent then 
-                        continue 
+                    if not section.Parent then
+                        continue
                     end
 
                     local root = LT2_GetHRP()
@@ -332,7 +332,7 @@ local function LT2_InstantSell(isAuto)
             task.wait(0.5)
         end
     end
-    
+
     if LT2_GetHRP() and oldCFrame then
         LT2_Teleport(oldCFrame)
     end
@@ -354,7 +354,7 @@ local function LT2_SplitWood()
                 end
             end
         end
-        
+
         if highestPart then
             totalCount = totalCount + 1
             local root = LT2_GetHRP()
@@ -393,7 +393,7 @@ local function LT2_SplitWood()
             end
         end
     end
-    
+
     local playerModels = LT2_Workspace:FindFirstChild("PlayerModels")
     if playerModels then
         for _, model in ipairs(playerModels:GetChildren()) do
@@ -404,7 +404,7 @@ local function LT2_SplitWood()
             end
         end
     end
-    
+
     LT2_Teleport(oldCFrame)
     LT2_Notify("Wood", "Split " .. totalCount .. " models.", "Success", 3)
 end
@@ -426,7 +426,7 @@ local function LT2_BringAllLogs()
                         end
                     end
                 end
-                
+
                 if highestPart then
                     if not model.PrimaryPart then model.PrimaryPart = highestPart end
                     local targetPos = Vector3.new(highestPart.Position.X, hrp.Position.Y, highestPart.Position.Z)
@@ -549,19 +549,19 @@ end
 
 local function LT2_CutTree(treeClass, isAuto)
     LT2_Flags.IsCutting = true
-    
+
     local success, axeTool = LT2_GetBestAxe(treeClass)
-    if not success then 
+    if not success then
         LT2_Flags.IsCutting = false
         return false, axeTool
     end
-    
+
     local treeInfo = LT2_GetBiggestTree(treeClass)
-    if not treeInfo then 
+    if not treeInfo then
         LT2_Flags.IsCutting = false
         return false, "No valid " .. treeClass .. " tree found."
     end
-    
+
     local targetTree = treeInfo.tree
     local hrp = LT2_GetHRP()
     local oldCFrame = hrp.CFrame
@@ -637,17 +637,17 @@ local function LT2_CutTree(treeClass, isAuto)
         end
         task.wait(0.1)
     end
-    
+
     task.wait(0.5)
     if listener then listener:Disconnect() end
-    
-    if hold then 
-        hold:Destroy() 
+
+    if hold then
+        hold:Destroy()
     end
-    
+
     LT2_Teleport(oldCFrame)
     LT2_Flags.IsCutting = false
-    
+
     if not isDown then
         if not LT2_Running then return false, "Stopped" end
         if (isAuto and LT2_Flags.StopAutoFarm) or (not isAuto and not LT2_Flags.ManualCutSession) then
@@ -658,7 +658,7 @@ local function LT2_CutTree(treeClass, isAuto)
         end
         return false, "Timed out. Tree might be unchoppable."
     end
-    
+
     return true, "Success"
 end
 
@@ -670,16 +670,16 @@ local function LT2_AutoFarmLoop()
             pcall(function() LT2_LocalPlayer.CharacterAdded:Wait() end)
             task.wait(2)
         end
-        
+
         if not LT2_Running then break end
         if LT2_Flags.StopAutoFarm then break end
-        
+
         local cutSuccess = 0
-        
+
         for i = 1, LT2_Flags.ChopAmount do
             if not LT2_Running then break end
             if not LT2_Flags.AutoFarm or LT2_Flags.StopAutoFarm then break end
-            
+
             local ok, err = LT2_CutTree(LT2_Flags.TreeSelected, true)
             if ok then
                 cutSuccess = cutSuccess + 1
@@ -702,17 +702,17 @@ local function LT2_AutoFarmLoop()
             end
             task.wait(0.5)
         end
-        
+
         if cutSuccess > 0 and LT2_Running and not LT2_Flags.StopAutoFarm then
             failCount = 0
             task.wait(0.5)
             local sold = LT2_InstantSell(true)
             LT2_Notify("Farm", "Sold " .. sold .. " logs. Continuing...", "Success", 2)
         end
-        
+
         task.wait(0.5)
     end
-    
+
     LT2_Flags.IsCutting = false
     if not LT2_Flags.AutoFarm and not LT2_Flags.StopAutoFarm then
         task.defer(function()
@@ -836,56 +836,6 @@ local function LT2_GetAllBlueprints()
         end
     end
     LT2_Notify("Local", "Blueprints acquired.", "Success", 3)
-end
-
-local function LT2_AxeDupe()
-    if LT2_Flags.DupeCooldown then 
-        LT2_Notify("Dupe", "Cooldown active.", "Warning", 3)
-        return 
-    end
-    
-    local slotText = LT2_LocalPlayer.PlayerGui.LoadSaveGUI.SlotInfo.Main.SlotName.Text
-    local slot = tonumber(slotText:match("%d+"))
-    if not slot then 
-        LT2_Notify("Dupe", "Could not find slot.", "Error", 3)
-        return 
-    end
-    
-    LT2_Notify("Axe Dupe", "Current Slot: " .. slot, "Info", 3)
-    LT2_Flags.DupeCooldown = true
-    
-    local hum = LT2_GetHum()
-    if hum then hum:UnequipTools() end
-    
-    local hrp = LT2_GetHRP()
-    if hrp then hrp.CFrame = CFrame.new(0, -390, 0) end
-    task.wait(0.33)
-    
-    if not LT2_LocalPlayer.Character or not LT2_LocalPlayer.Character.Parent then
-        LT2_LocalPlayer.CharacterAdded:Wait()
-    end
-    
-    if not LT2_LocalPlayer.Backpack:FindFirstChildWhichIsA("Tool") then
-        LT2_LocalPlayer.Backpack.ChildAdded:Wait(function(child)
-            return child:IsA("Tool")
-        end)
-    end
-    
-    pcall(function()
-        game:GetService("ReplicatedStorage"):WaitForChild("LoadSaveRequests"):WaitForChild("RequestLoad"):InvokeServer(slot, LT2_LocalPlayer)
-    end)
-    
-    task.spawn(function()
-        for i = 60, 1, -1 do
-            if not LT2_Running then break end
-            LT2_Notify("Axe Dupe", "Cooldown: " .. i .. "s", "Info", 1)
-            task.wait(1)
-        end
-        LT2_Flags.DupeCooldown = false
-        if LT2_Running then
-            LT2_Notify("Axe Dupe", "Ready!", "Success", 3)
-        end
-    end)
 end
 
 local LT2_Locations = {
@@ -1038,7 +988,6 @@ LT2_Tabs.Local:AddToggle({ Title = "Infinite Jump", Description = "Jump in midai
 end })
 
 LT2_Tabs.Local:AddSection({ Title = "tools" })
-LT2_Tabs.Local:AddButton({ Title = "Axe Dupe", Description = "Duplicates any axe you're holding with your backpack limit of 10 axes then you can dupe to any amount you desire.", ButtonText = "Start (Cooldown of 60 seconds)", Callback = function() task.spawn(LT2_AxeDupe) end })
 LT2_Tabs.Local:AddButton({ Title = "Temp Blueprints", Description = "Get all wood blueprints", ButtonText = "Get", Callback = LT2_GetAllBlueprints })
 
 LT2_Tabs.Land:AddSection({ Title = "plot" })
@@ -1046,14 +995,14 @@ LT2_Tabs.Land:AddButton({ Title = "Free Land", Description = "Get an unowned plo
 LT2_Tabs.Land:AddButton({ Title = "Expand Land", Description = "Max out the size of your current plot", ButtonText = "Expand", Callback = function() task.spawn(LT2_ExpandLand) end })
 
 LT2_Tabs.Tree:AddSection({ Title = "cutting" })
-local LT2_TreeDropdown = LT2_Tabs.Tree:AddDropdown({ 
+local LT2_TreeDropdown = LT2_Tabs.Tree:AddDropdown({
     Title = "Tree Type", Description = "Select tree class",
     Values = LT2_TreeClasses, Default = "Generic",
-    Callback = function(v) 
+    Callback = function(v)
         if type(v) == "table" then v = v[1] end
-        LT2_Flags.TreeSelected = tostring(v) 
+        LT2_Flags.TreeSelected = tostring(v)
         LT2_Notify("Tree", "Selected: " .. tostring(v), "Info", 2)
-    end 
+    end
 })
 
 LT2_Tabs.Tree:AddSlider({ Title = "Chop Quantity", Description = "How many trees to cut per cycle", Min = 1, Max = 50, Default = 1, Step = 1, Flag = "LT2_ChopAmount", Callback = function(v)
@@ -1069,7 +1018,7 @@ LT2_Tabs.Tree:AddToggle({
     end,
 })
 
-LT2_Tabs.Tree:AddButton({ 
+LT2_Tabs.Tree:AddButton({
     Title = "Bring & Cut Trees", Description = "Click to start, click again to stop",
     ButtonText = "Cut / Stop",
     Callback = function()
@@ -1078,18 +1027,18 @@ LT2_Tabs.Tree:AddButton({
             LT2_Notify("Tree", "Stopping cut...", "Warning", 2)
             return
         end
-        if LT2_Flags.TreeSelected == "" then 
-            LT2_Notify("Tree", "Select a tree type first.", "Warning", 3) 
-            return 
+        if LT2_Flags.TreeSelected == "" then
+            LT2_Notify("Tree", "Select a tree type first.", "Warning", 3)
+            return
         end
-        if LT2_Flags.AutoFarm or LT2_Flags.IsCutting then 
-            LT2_Notify("Tree", "Farm or cut already in progress.", "Warning", 3) 
-            return 
+        if LT2_Flags.AutoFarm or LT2_Flags.IsCutting then
+            LT2_Notify("Tree", "Farm or cut already in progress.", "Warning", 3)
+            return
         end
 
         LT2_Flags.ManualCutSession = true
         LT2_Notify("Tree", "Cut session started. Click again to stop.", "Success", 2)
-        
+
         task.spawn(function()
             local successCount = 0
             for i = 1, LT2_Flags.ChopAmount do
@@ -1111,10 +1060,10 @@ LT2_Tabs.Tree:AddButton({
                 LT2_Notify("Tree", "Finished. " .. successCount .. "/" .. LT2_Flags.ChopAmount .. " trees cut.", "Success", 3)
             end
         end)
-    end 
+    end
 })
 
-LT2_AutoFarmToggle = LT2_Tabs.Tree:AddToggle({ 
+LT2_AutoFarmToggle = LT2_Tabs.Tree:AddToggle({
     Title = "Auto Farm", Description = "Cuts and sells continuously",
     Flag = "LT2_AutoFarm", Default = false,
     Callback = function(v)
@@ -1144,7 +1093,7 @@ LT2_AutoFarmToggle = LT2_Tabs.Tree:AddToggle({
                 LT2_Notify("Farm", "Auto Farm stopped.", "Info", 3)
             end
         end
-    end 
+    end
 })
 
 LT2_Tabs.Wood:AddSection({ Title = "selling" })
@@ -1152,15 +1101,15 @@ LT2_Tabs.Wood:AddButton({ Title = "Sell Everything", Description = "Sells all ow
     task.spawn(function()
         LT2_Flags.StopAutoFarm = false
         local count = LT2_InstantSell(false)
-        if count > 0 then 
-            LT2_Notify("Wood", "Sold " .. count .. " models.", "Success", 3) 
+        if count > 0 then
+            LT2_Notify("Wood", "Sold " .. count .. " models.", "Success", 3)
         else
             LT2_Notify("Wood", "You don't have any wood to sell!", "Warning", 3)
         end
     end)
 end })
 
-LT2_AutoSellToggle = LT2_Tabs.Wood:AddToggle({ 
+LT2_AutoSellToggle = LT2_Tabs.Wood:AddToggle({
     Title = "Auto Sell", Description = "Sells wood periodically",
     Flag = "LT2_AutoSell", Default = false,
     Callback = function(v)
@@ -1174,14 +1123,14 @@ LT2_AutoSellToggle = LT2_Tabs.Wood:AddToggle({
                 end)
             end
             LT2_Notify("Wood", "Auto Sell started.", "Success", 3)
-            LT2_StartAutoSell() 
+            LT2_StartAutoSell()
         else
             if LT2_Flags.AutoSell then
                 LT2_Flags.AutoSell = false
                 LT2_Notify("Wood", "Auto Sell stopped.", "Info", 3)
             end
         end
-    end 
+    end
 })
 
 LT2_Tabs.Wood:AddButton({ Title = "Bring All Logs", Description = "Teleports all owned logs to you", ButtonText = "Bring", Callback = function() task.spawn(LT2_BringAllLogs) end })
@@ -1264,7 +1213,7 @@ LT2_Tabs.Credits:AddParagraph({ Title = "Developer", Content = "AkiraDev — git
 LT2_Tabs.Credits:AddParagraph({ Title = "Interface", Content = "Eazy UI " .. LT2_UIVersion .. " by AkiraDev" })
 
 LT2_Tabs.Credits:AddSection({ Title = "special thanks" })
-LT2_Tabs.Credits:AddParagraph({ Title = "Modded (modded4mz)", Content = "For the constant support, encouraging me to build this, helping with multiple parts of the script, providing the logic for the Axe Dupe, and the force-equip approach that fixed cutting after the anti-cheat update." })
+LT2_Tabs.Credits:AddParagraph({ Title = "Modded (modded4mz)", Content = "For the constant support, encouraging me to build this, helping with multiple parts of the script, and the force-equip approach that fixed cutting after the anti-cheat update." })
 
 LT2_Tabs.Credits:AddSection({ Title = "community credits" })
 LT2_Tabs.Credits:AddParagraph({ Title = "Green Hub", Content = "Teleport coordinates taken from their legacy release. That version was rushed and some coordinates are outdated. Pastebin: https://pastebin.com/raw/Z6sv49kN" })
