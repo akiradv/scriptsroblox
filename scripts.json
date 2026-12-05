@@ -271,9 +271,9 @@
       "name": "Illegal Soccer Hub",
       "game": "Illegal Soccer",
       "placeId": 126987974021910,
-      "version": "1.0.0",
+      "version": "1.1.1",
       "working": true,
-      "lastUpdated": "2026-11-20",
+      "lastUpdated": "2026-12-05",
       "available": true,
       "description": "Streamlined utility suite for Illegal Soccer. Focuses on instant gameplay reactions, infinite stamina, and precise curved shots.",
       "loadstring": "loadstring(game:HttpGet('https://akiradv.github.io/scriptsroblox/scripts/illegal.lua'))()",
@@ -288,6 +288,7 @@
         "Server Hop & Rejoin"
       ],
       "changelog": [
+        "v1.1.1: Added Auto Gk",
         "v1.0.0: Initial release, Infinite Stamina via native game module, Instant Auto Dribble, Curved Shots aiming for the corners."
       ]
     },
@@ -345,7 +346,7 @@
     }
   ],
   "roadmap": {
-    "developing": ["Prison Life"],
-    "planned": ["Arsenal", "99 Nights In the Forest", "Fisch", "Steal a Brainrot", "Rivals", "BedWars", "Fish It", "Voleyball Legends", "Dandy's World", "Project Slayers 2"]
+    "developing": ["Prison Life", "Fisch"],
+    "planned": ["Arsenal", "99 Nights In the Forest", "Steal a Brainrot", "Rivals", "BedWars", "Fish It", "Voleyball Legends", "Dandy's World", "Project Slayers 2"]
   }
 }
