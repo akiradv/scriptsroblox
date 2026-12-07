@@ -2019,7 +2019,7 @@ PL_Window = PL_Eazy:CreateWindow({
     ConfigId = "PL_Hub_v3",
     AutoLoad = true,
     NotifyPosition = "BottomRight",
-    LoadingTitle = "PL Hub",
+    LoadingTitle = "Prison Life Hub",
     LoadingSubtitle = "Loading PL Hub...",
     LoadingDuration = 1.2,
     Discord = { Enabled = false },
