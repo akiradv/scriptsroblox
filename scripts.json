@@ -320,7 +320,7 @@
         "v1.0.0: Initial release, Kill Brick Immunity, Noclip, Inf Jump, Teleport to Finish, ESP and Avatar mods"
       ]
     },
-      {
+    {
       "id": "tapreb",
       "name": "Tap Simulator Hub",
       "game": "Tap Simulator Reborn",
@@ -343,10 +343,56 @@
       "changelog": [
         "v1.0.0: Initial release, Auto Tap/Hatch/Rebirth, Equip Best Pets, Walk/Jump/Fly/Noclip, Teleports, Anti-AFK, Clean unload"
       ]
+    },
+    {
+      "id": "pl",
+      "name": "Prison Life Hub",
+      "game": "Prison Life",
+      "placeId": 155615604,
+      "version": "1.0.0",
+      "working": true,
+      "lastUpdated": "2026-12-08",
+      "available": true,
+      "description": "Combat, visuals and quality-of-life suite for Prison Life. Silent aim with distance or crosshair targeting, hitbox expander with team filters, full player and vehicle ESP, automatic weapon sorting, an item giver, and fly/noclip with map teleports.",
+      "loadstring": "loadstring(game:HttpGet('https://akiradv.github.io/scriptsroblox/scripts/pl.lua'))()",
+      "tags": ["Combat", "ESP", "Movement", "Teleport", "Utility"],
+      "features": [
+        "Silent Aim (Distance / Crosshair targeting)",
+        "Target Part Selection",
+        "Hit Chance & FOV Control",
+        "Ignore FOV (360 mode)",
+        "Priority Team / Only Priority Team",
+        "Prefer Armed Targets",
+        "Team Check & Wall Check",
+        "Velocity Prediction",
+        "FOV Circle",
+        "Hitbox Expander (size + visibility)",
+        "Hitbox Filters (team, guards, inmates, criminals, spawn protection, friends)",
+        "Player ESP (name, health, held item, distance)",
+        "Vehicle ESP",
+        "Custom Team Colors",
+        "Always Day / Always Night",
+        "Walk Speed & Jump Height",
+        "Infinite Jump",
+        "Noclip",
+        "Fly (WASD + Space/Ctrl, keybind, speed)",
+        "Auto Sort Backpack",
+        "First Weapon Slot",
+        "Item Giver (grab any weapon)",
+        "Get All Items",
+        "Teleport to Locations",
+        "Teleport to Player",
+        "Team Switcher (Guard / Inmate / Neutral)",
+        "Anti-AFK",
+        "Rejoin & Server Hop"
+      ],
+      "changelog": [
+        "v1.0.0: Initial release, Silent Aim with distance/crosshair modes, prediction and wall/team check, Hitbox Expander with filters, Player & Vehicle ESP, Auto Sort and Item Giver, Fly/Noclip/Infinite Jump, Map and player teleports, Team switcher, Anti-AFK, Server hop"
+      ]
     }
   ],
   "roadmap": {
-    "developing": ["Prison Life", "Fisch"],
+    "developing": ["Fisch"],
     "planned": ["Arsenal", "99 Nights In the Forest", "Steal a Brainrot", "Rivals", "BedWars", "Fish It", "Voleyball Legends", "Dandy's World", "Project Slayers 2"]
   }
 }
