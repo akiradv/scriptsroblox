@@ -1,5 +1,5 @@
 local PL_Eazy = loadstring(game:HttpGet("https://raw.githubusercontent.com/akiradv/eazyuilib/refs/heads/main/eazyui.lua"))()
-local PL_Version = "1.0.0"
+local PL_Version = "1.0.1"
 local PL_UIVersion = PL_Eazy.Version
 
 local PL_Players = game:GetService("Players")
