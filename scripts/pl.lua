@@ -2022,7 +2022,7 @@ PL_Window = PL_Eazy:CreateWindow({
     LoadingTitle = "Prison Life Hub",
     LoadingSubtitle = "Loading PL Hub...",
     LoadingDuration = 1.2,
-    Discord = { Enabled = false },
+    Discord = { Enabled = true, Invite = "2ksQSAnnW6" },
 })
 
 if type(PL_Window) ~= "table" or type(PL_Window.AddTab) ~= "function" then
