@@ -325,23 +325,33 @@
       "name": "Tap Simulator Hub",
       "game": "Tap Simulator Reborn",
       "placeId": 72858262610964,
-      "version": "1.0.0",
+      "version": "1.2.0",
       "working": true,
-      "lastUpdated": "2026-11-29",
+      "lastUpdated": "2026-12-10",
       "available": true,
-      "description": "Grinding and utility suite for Tap Simulator Reborn. Auto tap, auto hatch with dynamic egg dropdown, auto rebirth, equip best pets, walk/jump modifiers, fly, noclip, and teleports to eggs and the golden machine.",
+      "description": "Complete grinding and utility suite for Tap Simulator Reborn. Features smart auto hatch (x3/x8 batches, best affordable egg), auto trash remover by rarity, auto golden machine, auto rebirth, Discord webhook with secret announcer, and full movement/teleport toolkit.",
       "loadstring": "loadstring(game:HttpGet('https://akiradv.github.io/scriptsroblox/scripts/tapreb.lua'))()",
-      "tags": ["Farm", "Movement", "Teleport", "Utility"],
+      "tags": ["Farm", "Movement", "Teleport", "Utility", "Webhook"],
       "features": [
-        "Auto Tap ",
+        "Auto Tap",
         "Auto Hatch",
+        "Auto Teleport to Egg",
+        "Auto Trash Remover",
+        "Auto Golden Machine",
         "Auto Rebirth",
+        "Auto Equip Best Pets",
         "Equip Best Pets",
         "Teleport to Egg",
-        "Teleport to Golden Machine"
+        "Teleport to Golden Machine",
+        "Discord Webhook",
+        "Auto Delete Above %",
+        "Movement (Walk Speed, Jump Power, Inf Jump, Noclip, Fly)",
+        "Teleports (Egg, Golden Machine)",
+        "Anti-AFK"
       ],
       "changelog": [
-        "v1.0.0: Initial release, Auto Tap/Hatch/Rebirth, Equip Best Pets, Walk/Jump/Fly/Noclip, Teleports, Anti-AFK, Clean unload"
+        "v1.2.0: Added Auto Trash Remover (delete by rarity), Discord Webhook (hatch rate & secret announcer), Auto Golden Machine, x3/x8 batch hatching, best affordable egg mode, auto teleport to egg/island, full server error handling.",
+        "v1.0.0: Initial release, Auto Tap/Hatch/Rebirth, Equip Best Pets, Walk/Jump/Fly/Noclip, Teleports, Anti-AFK, Clean unload."
       ]
     },
     {
