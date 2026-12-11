@@ -12,7 +12,7 @@ local SoundService = game:GetService("SoundService")
 local LocalPlayer = Players.LocalPlayer
 local playerGui = LocalPlayer:WaitForChild("PlayerGui")
 
-local SCRIPT_VERSION = "1.1.6"
+local SCRIPT_VERSION = "1.1.7"
 local DISCORD_AKIRA = "2ksQSAnnW6"
 
 local function getGuiParent()
@@ -113,7 +113,7 @@ local COLORS = {
 }
 
 local PanicToggles = {}
-local function PT(t) table.insert(PanicToggles, t) return t end
+local function PT(t) table.insert(PanicToggles, t); return t end
 
 local S = {
     flyBV = nil, flyBG = nil, flyConn = nil,
@@ -168,7 +168,7 @@ local function getItemFolder()
     if now - S.itemFolderCheck < 2 then return S.itemFolder end
     S.itemFolderCheck = now
     local f = workspace:FindFirstChild("ItemFolder1")
-    if f then S.itemFolder = f return f end
+    if f then S.itemFolder = f; return f end
     f = workspace:FindFirstChild("ItemFolder")
     if f then
         pcall(function() f.Name = "ItemFolder1" end)
@@ -207,7 +207,7 @@ local function findPiggy()
         local hum = model:FindFirstChildOfClass("Humanoid")
         if root and hum and hum.Health > 0 then
             local d = (root.Position - myRoot.Position).Magnitude
-            if d < bd then bd = d best = model end
+            if d < bd then bd = d; best = model end
         end
     end
     local npc = workspace:FindFirstChild("PiggyNPC")
@@ -243,7 +243,7 @@ local function findTraitor()
             local root = plr.Character:FindFirstChild("HumanoidRootPart")
             if root then
                 local d = (root.Position - myRoot.Position).Magnitude
-                if d < bd then bd = d best = plr.Character end
+                if d < bd then bd = d; best = plr.Character end
             end
         end
     end
@@ -252,7 +252,7 @@ end
 
 local function refreshTargets()
     local t = S.targets
-    table.clear(t.list) table.clear(t.hums) table.clear(t.kind)
+    table.clear(t.list); table.clear(t.hums); table.clear(t.kind)
     local myChar = LocalPlayer.Character
     t.char = myChar
     t.root = myChar and myChar:FindFirstChild("HumanoidRootPart")
@@ -420,7 +420,7 @@ local function findStrictExitRaw()
 
         if isExitCandidate and part and part.Parent then
             local d = (part.Position - myRoot.Position).Magnitude
-            if d < bd then bd = d best = part end
+            if d < bd then bd = d; best = part end
         end
     end
     return best, bd
@@ -438,7 +438,7 @@ local function findNearestExit()
         if obj:IsA("BasePart") and obj.Name and obj.Name ~= "" then
             if matches(obj.Name, EXIT_PATTERNS) and not obj:FindFirstChildOfClass("Humanoid") then
                 local d = (obj.Position - myRoot.Position).Magnitude
-                if d < bd then bd = d best = obj end
+                if d < bd then bd = d; best = obj end
             end
         end
     end
@@ -522,8 +522,8 @@ end
 local function applyHighlight(target, color)
     local hl = getOrCreateHighlight(target)
     if not hl then return end
-    hl.FillColor = color
-    hl.OutlineColor = color
+    if hl.FillColor ~= color then hl.FillColor = color end
+    if hl.OutlineColor ~= color then hl.OutlineColor = color end
 end
 
 local ESP = { pool = {}, active = {}, maxPool = 200 }
@@ -607,8 +607,8 @@ local function releaseEntry(entry)
         table.insert(ESP.pool, entry)
     else
         entry.Box:Destroy()
-        entry.Name:Destroy() entry.Dist:Destroy()
-        entry.HealthBg:Destroy() entry.HealthBar:Destroy() entry.Line:Destroy()
+        entry.Name:Destroy(); entry.Dist:Destroy()
+        entry.HealthBg:Destroy(); entry.HealthBar:Destroy(); entry.Line:Destroy()
     end
 end
 
@@ -637,7 +637,7 @@ local function kindWanted(kind)
     else return State.PlayerESP end
 end
 
-local function applyTargetHighlights()
+local function applyTargetHighlights(used)
     if not State.ESPHighlight then
         clearAllHighlights()
         return
@@ -645,7 +645,7 @@ local function applyTargetHighlights()
     local myRoot = S.targets.root
     if not myRoot then return end
     local maxD = State.ESPMaxDist
-    local used = {}
+    used = used or {}
 
     for root, char in pairs(S.targets.list) do
         if char and char.Parent and root and root.Parent then
@@ -884,6 +884,59 @@ local function setNoClip(state)
     end
 end
 
+local S_flyControls
+local S_flyControlsTried = false
+local function flyControls()
+    if S_flyControls then return S_flyControls end
+    if S_flyControlsTried then return nil end
+    local ok, module = pcall(function()
+        local ps = LocalPlayer:FindFirstChild("PlayerScripts")
+        if not ps then return nil end
+        S_flyControlsTried = true
+        local req = require
+        return req(ps:WaitForChild("PlayerModule", 3))
+    end)
+    if ok and type(module) == "table" then
+        local okGet, controls = pcall(function() return module:GetControls() end)
+        if okGet and controls then S_flyControls = controls end
+    end
+    return S_flyControls
+end
+local function flyMoveVector()
+    local cam = workspace.CurrentCamera
+    if not cam then return Vector3.zero end
+    local mv = Vector3.zero
+    local controls = flyControls()
+    if controls then
+        local ok, v = pcall(function() return controls:GetMoveVector() end)
+        if ok and typeof(v) == "Vector3" and v.Magnitude > 0.01 then
+            mv = cam.CFrame:VectorToWorldSpace(v)
+        end
+    end
+    if mv.Magnitude <= 0.01 then
+        local hum = Hum()
+        if hum and hum.MoveDirection.Magnitude > 0.05 then
+            mv = hum.MoveDirection
+        end
+    end
+    if mv.Magnitude <= 0.01 then
+        local cf = cam.CFrame
+        if UserInputService:IsKeyDown(Enum.KeyCode.W) then mv = mv + cf.LookVector end
+        if UserInputService:IsKeyDown(Enum.KeyCode.S) then mv = mv - cf.LookVector end
+        if UserInputService:IsKeyDown(Enum.KeyCode.A) then mv = mv - cf.RightVector end
+        if UserInputService:IsKeyDown(Enum.KeyCode.D) then mv = mv + cf.RightVector end
+    end
+    if UserInputService:IsKeyDown(Enum.KeyCode.Space)
+        or UserInputService:IsKeyDown(Enum.KeyCode.ButtonA)
+        or (S.flyUpUntil and tick() < S.flyUpUntil) then
+        mv = mv + Vector3.yAxis
+    end
+    if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.ButtonB) then
+        mv = mv - Vector3.yAxis
+    end
+    return mv
+end
+
 local function startFly()
     if S.flyConn then return end
     local hrp = HRP()
@@ -902,25 +955,18 @@ local function startFly()
         local cur = HRP()
         if not cur then return end
         if not S.flyBV or not S.flyBV.Parent then return end
-        local mv = Vector3.zero
         local cam = workspace.CurrentCamera
         if not cam then return end
-        local cf = cam.CFrame
-        if UserInputService:IsKeyDown(Enum.KeyCode.W) then mv = mv + cf.LookVector end
-        if UserInputService:IsKeyDown(Enum.KeyCode.S) then mv = mv - cf.LookVector end
-        if UserInputService:IsKeyDown(Enum.KeyCode.A) then mv = mv - cf.RightVector end
-        if UserInputService:IsKeyDown(Enum.KeyCode.D) then mv = mv + cf.RightVector end
-        if UserInputService:IsKeyDown(Enum.KeyCode.Space) then mv = mv + Vector3.yAxis end
-        if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then mv = mv - Vector3.yAxis end
+        local mv = flyMoveVector()
         S.flyBV.Velocity = mv.Magnitude > 0 and mv.Unit * State.FlySpeed or Vector3.zero
-        S.flyBG.CFrame = cf
+        S.flyBG.CFrame = cam.CFrame
     end)
 end
 
 local function stopFly()
-    if S.flyConn then S.flyConn:Disconnect() S.flyConn = nil end
-    if S.flyBV then S.flyBV:Destroy() S.flyBV = nil end
-    if S.flyBG then S.flyBG:Destroy() S.flyBG = nil end
+    if S.flyConn then S.flyConn:Disconnect(); S.flyConn = nil end
+    if S.flyBV then S.flyBV:Destroy(); S.flyBV = nil end
+    if S.flyBG then S.flyBG:Destroy(); S.flyBG = nil end
     local hum = Hum()
     if hum then hum.PlatformStand = false end
 end
@@ -930,7 +976,7 @@ local function startVoid()
     S.voidConn = RunService.Heartbeat:Connect(function()
         if not State.AntiVoid then return end
         local hrp = HRP()
-        if not hrp then S.safeCF = nil return end
+        if not hrp then S.safeCF = nil; return end
         if hrp.Position.Y >= 10 then S.safeCF = hrp.CFrame
         elseif hrp.Position.Y <= -30 and S.safeCF then
             hrp.CFrame = S.safeCF
@@ -940,7 +986,7 @@ local function startVoid()
 end
 
 local function stopVoid()
-    if S.voidConn then S.voidConn:Disconnect() S.voidConn = nil end
+    if S.voidConn then S.voidConn:Disconnect(); S.voidConn = nil end
     S.safeCF = nil
 end
 
@@ -1007,7 +1053,7 @@ local function applyCrosshair()
     for _, o in ipairs(S.crossOutlines) do pcall(function() o:Remove() end) end
     S.crossLines = {}
     S.crossOutlines = {}
-    if S.crossConn then S.crossConn:Disconnect() S.crossConn = nil end
+    if S.crossConn then S.crossConn:Disconnect(); S.crossConn = nil end
     if not State.Crosshair then
         UserInputService.MouseIconEnabled = true
         return
@@ -1052,8 +1098,8 @@ local function applyCrosshair()
             local tt = dirs[i].to + mouse
             local rf = Vector2.new(mouse.X + (ff.X - mouse.X) * cosR - (ff.Y - mouse.Y) * sinR, mouse.Y + (ff.X - mouse.X) * sinR + (ff.Y - mouse.Y) * cosR)
             local rt = Vector2.new(mouse.X + (tt.X - mouse.X) * cosR - (tt.Y - mouse.Y) * sinR, mouse.Y + (tt.X - mouse.X) * sinR + (tt.Y - mouse.Y) * cosR)
-            if S.crossOutlines[i] then S.crossOutlines[i].From = rf S.crossOutlines[i].To = rt end
-            if S.crossLines[i] then S.crossLines[i].From = rf S.crossLines[i].To = rt end
+            if S.crossOutlines[i] then S.crossOutlines[i].From = rf; S.crossOutlines[i].To = rt end
+            if S.crossLines[i] then S.crossLines[i].From = rf; S.crossLines[i].To = rt end
         end
     end)
 end
@@ -1062,21 +1108,21 @@ local function panicOff()
     for _, t in ipairs(PanicToggles) do
         pcall(function() t:Set(false, false) end)
     end
-    State.Fly = false State.Noclip = false
+    State.Fly = false; State.Noclip = false
     State.AutoEvade = false
-    State.GodMode = false State.GodObj = false State.GodStun = false
-    State.AntiRagdoll = false State.AntiSlow = false
-    State.Crosshair = false State.ChinaHat = false
-    State.PlayerESP = false State.PiggyESP = false State.TraitorESP = false
-    State.FriendlyESP = false State.NpcESP = false State.ItemESP = false
-    State.ExitESP = false State.TrapESP = false
-    State.SpinBots = false State.UnESPSelf = false State.FpsCounter = false
+    State.GodMode = false; State.GodObj = false; State.GodStun = false
+    State.AntiRagdoll = false; State.AntiSlow = false
+    State.Crosshair = false; State.ChinaHat = false
+    State.PlayerESP = false; State.PiggyESP = false; State.TraitorESP = false
+    State.FriendlyESP = false; State.NpcESP = false; State.ItemESP = false
+    State.ExitESP = false; State.TrapESP = false
+    State.SpinBots = false; State.UnESPSelf = false; State.FpsCounter = false
     State.ESPHighlight = false
-    stopFly() stopVoid() applyChinaHat() applyCrosshair()
+    stopFly(); stopVoid(); applyChinaHat(); applyCrosshair()
     setGodModeParts(false)
     clearAllHighlights()
-    if S.fpsGui then S.fpsGui:Destroy() S.fpsGui = nil end
-    if S.fpsConn then S.fpsConn:Disconnect() S.fpsConn = nil end
+    if S.fpsGui then S.fpsGui:Destroy(); S.fpsGui = nil end
+    if S.fpsConn then S.fpsConn:Disconnect(); S.fpsConn = nil end
     for _, obj in ipairs(workspace:GetDescendants()) do
         if obj.Name == "PiggyHubSpin" and obj:IsA("BodyAngularVelocity") then
             pcall(function() obj:Destroy() end)
@@ -1086,7 +1132,7 @@ local function panicOff()
 end
 
 task.spawn(function()
-    while true do task.wait(0.5) pcall(refreshTargets) end
+    while true do task.wait(0.5); pcall(refreshTargets) end
 end)
 
 task.spawn(function()
@@ -1184,24 +1230,26 @@ RunService.Heartbeat:Connect(function()
     end
 end)
 
+local espUsed = {}
+local function espRender()
+    local cam = workspace.CurrentCamera
+    if not cam then return end
+    if not ESPGui.Parent then
+        pcall(function() ESPGui.Parent = getGuiParent() end)
+    end
+    table.clear(espUsed)
+    renderTargetESP(espUsed)
+    renderWorldESP(espUsed)
+    for inst, entry in pairs(ESP.active) do
+        if not espUsed[inst] or not inst.Parent then
+            releaseEntry(entry)
+            ESP.active[inst] = nil
+        end
+    end
+    applyTargetHighlights(espUsed)
+end
 RunService.RenderStepped:Connect(function()
-    pcall(function()
-        local cam = workspace.CurrentCamera
-        if not cam then return end
-        if not ESPGui.Parent then
-            pcall(function() ESPGui.Parent = getGuiParent() end)
-        end
-        local used = {}
-        renderTargetESP(used)
-        renderWorldESP(used)
-        for inst, entry in pairs(ESP.active) do
-            if not used[inst] or not inst.Parent then
-                releaseEntry(entry)
-                ESP.active[inst] = nil
-            end
-        end
-        applyTargetHighlights()
-    end)
+    pcall(espRender)
 end)
 
 RunService.Stepped:Connect(function()
@@ -1214,6 +1262,7 @@ RunService.Stepped:Connect(function()
 end)
 
 UserInputService.JumpRequest:Connect(function()
+    if State.Fly then S.flyUpUntil = tick() + 0.25 end
     if not State.InfiniteJump then return end
     local hum = Hum()
     if hum then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
@@ -1257,7 +1306,7 @@ task.spawn(function()
                 cc.Enabled = false
             end
         end
-        task.wait(0.25)
+        task.wait(0.5)
     end
 end)
 
@@ -1343,8 +1392,8 @@ local function fpsBoost()
 end
 
 local function toggleFpsCounter(state)
-    if S.fpsGui then S.fpsGui:Destroy() S.fpsGui = nil end
-    if S.fpsConn then S.fpsConn:Disconnect() S.fpsConn = nil end
+    if S.fpsGui then S.fpsGui:Destroy(); S.fpsGui = nil end
+    if S.fpsConn then S.fpsConn:Disconnect(); S.fpsConn = nil end
     if not state then return end
     local gui = Instance.new("ScreenGui")
     gui.Name = "PiggyHubFPS"
@@ -1421,7 +1470,7 @@ local flyToggle, noclipToggle, fullbrightToggle
 Main:AddSection({ Title = "player" })
 Main:AddSlider({ Title = "Walk Speed", Description = "Character walking speed", Min = 16, Max = 200, Default = 30, Step = 1, Flag = "WSpeed", Callback = function(v)
     State.WSpeed = v
-    if State.WalkSpeed then local h = Hum() if h then h.WalkSpeed = v end end
+    if State.WalkSpeed then local h = Hum(); if h then h.WalkSpeed = v end end
 end })
 PT(Main:AddToggle({ Title = "Enable Walk Speed", Description = "Apply the walk speed value", Flag = "WalkSpeedOn", Default = false, Callback = function(v)
     State.WalkSpeed = v
@@ -1430,12 +1479,12 @@ PT(Main:AddToggle({ Title = "Enable Walk Speed", Description = "Apply the walk s
 end }))
 Main:AddSlider({ Title = "Jump Power", Description = "Jump height", Min = 50, Max = 300, Default = 60, Step = 5, Flag = "JPower", Callback = function(v)
     State.JPower = v
-    if State.JumpPower then local h = Hum() if h then h.JumpPower = v end end
+    if State.JumpPower then local h = Hum(); if h then h.JumpPower = v end end
 end })
 PT(Main:AddToggle({ Title = "Enable Jump Power", Description = "Apply the jump power value", Flag = "JumpPowerOn", Default = false, Callback = function(v)
     State.JumpPower = v
     local h = Hum()
-    if h then h.UseJumpPower = true h.JumpPower = v and State.JPower or 50 end
+    if h then h.UseJumpPower = true; h.JumpPower = v and State.JPower or 50 end
 end }))
 PT(Main:AddToggle({ Title = "Infinite Jump", Description = "Jump again while airborne", Flag = "InfJump", Default = false, Callback = function(v) State.InfiniteJump = v end }))
 
@@ -1697,7 +1746,7 @@ task.spawn(function()
 end)
 TeleportTab:AddButton({ Title = "Teleport to Player", Description = "Go to the selected player", ButtonText = "Go", Callback = function()
     local name = playerDropdown.Value
-    if not name then EZ:Notify({ Title = "Teleport", Content = "No player selected.", Style = "Warning", Duration = 2 }) return end
+    if not name then EZ:Notify({ Title = "Teleport", Content = "No player selected.", Style = "Warning", Duration = 2 }); return end
     local p = Players:FindFirstChild(name)
     if p and p.Character then
         local root = p.Character:FindFirstChild("HumanoidRootPart")
@@ -1732,8 +1781,8 @@ task.defer(function() pcall(function() fullbrightKeybind:Set(Enum.KeyCode.F) end
 
 PT(VisualsTab:AddToggle({ Title = "No Fog", Description = "Disable distance fog", Flag = "NoFog", Default = false, Callback = function(v)
     State.NoFog = v
-    if v then Lighting.FogEnd = 1e6 Lighting.FogStart = 0
-    else Lighting.FogEnd = 100000 Lighting.FogStart = 0 end
+    if v then Lighting.FogEnd = 1e6; Lighting.FogStart = 0
+    else Lighting.FogEnd = 100000; Lighting.FogStart = 0 end
 end }))
 
 VisualsTab:AddSection({ Title = "character" })
@@ -1839,12 +1888,12 @@ end)
 
 LocalPlayer.CharacterAdded:Connect(function(char)
     S.safeCF = nil
-    if State.Fly then stopFly() task.wait(0.3) startFly() end
-    if State.ChinaHat then task.wait(0.4) applyChinaHat() end
+    if State.Fly then stopFly(); task.wait(0.3); startFly() end
+    if State.ChinaHat then task.wait(0.4); applyChinaHat() end
     local h = char:WaitForChild("Humanoid", 5)
     if h then
         h.WalkSpeed = State.WalkSpeed and State.WSpeed or 16
-        if State.JumpPower then h.UseJumpPower = true h.JumpPower = State.JPower end
+        if State.JumpPower then h.UseJumpPower = true; h.JumpPower = State.JPower end
     end
     if State.GodMode then
         task.wait(0.3)

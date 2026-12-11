@@ -87,9 +87,9 @@
       "name": "MM2 Hub",
       "game": "Murder Mystery 2",
       "placeId": 142823291,
-      "version": "1.0.4",
+      "version": "1.1.1",
       "working": true,
-      "lastUpdated": "2026-10-25",
+      "lastUpdated": "2026-12-11",
       "available": true,
       "description": "Combat, role detection and coin farming suite for Murder Mystery 2. Aim lock, silent aim, role ESP and an auto coin farm built to run quietly without tripping server checks.",
       "loadstring": "loadstring(game:HttpGet('https://akiradv.github.io/scriptsroblox/scripts/mm2.lua'))()",
@@ -107,11 +107,13 @@
         "Beam to Murderer (path around walls)",
         "Auto Coin Farm",
         "Bag Full Actions",
-        "Fly, Noclip, Auto Evade",
+        "Fly (mobile, gamepad & PC)",
+        "Noclip, Auto Evade",
         "Anti-Void, Anti-Fling",
         "Panic Key (P)"
       ],
       "changelog": [
+        "v1.1.1: Fly now works on mobile, removed Candy Farm and Candy ESP, under-floor coin farm, Auto Kill loop, gun remote and silent aim, role detection",
         "v1.0.4: Fixed Auto Farm getting stuck when toggled repeatedly, Restored character states (PlatformStand, Noclip, Tweens), Background thread conflict fixes",
         "v1.0.0: Initial release, Undetectable coin farm, Full role detection with live updates, Aim lock, trigger bot and silent aim, Player ESP with role colors, Panic key (P), Auto rejoin"
       ]
@@ -153,9 +155,9 @@
       "name": "Piggy Hub",
       "game": "Piggy",
       "placeIds": [4623386862, 5661005779],
-      "version": "1.1.6",
+      "version": "1.1.7",
       "working": true,
-      "lastUpdated": "2026-10-29",
+      "lastUpdated": "2026-12-11",
       "available": true,
       "description": "Survival and utility suite for Piggy. Includes a clean ESP for players and items, teleport to exit, god mode, fly, noclip, and an auto-evade system.",
       "loadstring": "loadstring(game:HttpGet('https://akiradv.github.io/scriptsroblox/scripts/pig.lua'))()",
@@ -176,6 +178,7 @@
         "Panic Key"
       ],
       "changelog": [
+        "v1.1.7: Fly now works on mobile, ESP render cleanup with reused table and fewer allocations, Highlight color only rewritten when changed, AntiJumpscare scan interval reduced",
         "v1.1.6: Fixed Noclip hitbox issue, Removed broken Auto Disable God, Added warning to God Mode, UI keybind fixes, Mobile compatibility improvements",
         "v1.1.5: Internal testing and bug fixes"
       ]
@@ -366,7 +369,7 @@
       "placeId": 155615604,
       "version": "1.0.1",
       "working": true,
-      "lastUpdated": "2026-12-07",
+      "lastUpdated": "2026-12-11",
       "available": true,
       "description": "Combat, visuals and quality-of-life suite for Prison Life. Silent aim with distance or crosshair targeting, hitbox expander with team filters, full player and vehicle ESP, automatic weapon sorting, an item giver, and fly/noclip with map teleports.",
       "loadstring": "loadstring(game:HttpGet('https://akiradv.github.io/scriptsroblox/scripts/pl.lua'))()",
@@ -390,7 +393,7 @@
         "Walk Speed & Jump Height",
         "Infinite Jump",
         "Noclip",
-        "Fly (WASD + Space/Ctrl, keybind, speed)",
+        "Fly (mobile, gamepad & PC)",
         "Auto Sort Backpack",
         "First Weapon Slot",
         "Item Giver (grab any weapon)",
@@ -402,12 +405,13 @@
         "Rejoin & Server Hop"
       ],
       "changelog": [
+        "v1.0.1: Fixed fly only reading PC keybinds",
         "v1.0.0: Initial release, Silent Aim with distance/crosshair modes, prediction and wall/team check, Hitbox Expander with filters, Player & Vehicle ESP, Auto Sort and Item Giver, Fly/Noclip/Infinite Jump, Map and player teleports, Team switcher, Anti-AFK, Server hop"
       ]
     }
   ],
   "roadmap": {
-    "developing": ["Fisch"],
-    "planned": ["Arsenal", "99 Nights In the Forest", "Steal a Brainrot", "Rivals", "BedWars", "Fish It", "Voleyball Legends", "Dandy's World", "Project Slayers 2"]
+    "developing": ["Fisch", "Arsenal", "Rivals"],
+    "planned": ["99 Nights In the Forest", "Steal a Brainrot", "Rivals", "BedWars", "Fish It", "Voleyball Legends", "Dandy's World", "Project Slayers 2"]
   }
 }

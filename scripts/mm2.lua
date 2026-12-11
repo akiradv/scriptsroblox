@@ -6,6 +6,7 @@ local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 local TeleportService = game:GetService("TeleportService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local HttpService = game:GetService("HttpService")
 local Lighting = game:GetService("Lighting")
 local MaterialService = game:GetService("MaterialService")
 local LocalPlayer = Players.LocalPlayer
@@ -15,7 +16,7 @@ if game.PlaceId ~= 142823291 then
     return
 end
 
-local SCRIPT_VERSION = "1.0.4"
+local SCRIPT_VERSION = "1.1.1"
 
 local Aim = { LockOn = false, Smooth = 8, Range = 500, Bone = "Head", Trigger = false, TriggerRange = 300, AutoFire = false, WallCheck = true, FOVCircle = false, FOVRadius = 120, AutoKill = false, AutoThrow = false }
 local Visual = {
@@ -40,7 +41,6 @@ local ESPS = {
     Box2D = false, DisplayName = false, Username = true, Avatar = false,
     Gun = false, Trap = false, Beam = false,
     Coin = false, CoinColor = Color3.fromRGB(255, 215, 0),
-    Candy = false, CandyColor = Color3.fromRGB(255, 105, 180),
 }
 local ROLE_COLORS = {
     Murderer = Color3.fromRGB(255, 0, 0),
@@ -48,12 +48,15 @@ local ROLE_COLORS = {
     Hero = Color3.fromRGB(255, 200, 0),
     Innocent = Color3.fromRGB(56, 255, 112),
 }
-local Misc = { InfJump = false, AntiAFK = false, AutoGun = false, SilentAim = false, AntiVoid = false, Evade = false, PanicKey = true, AutoRejoin = false }
-local Movement = { Noclip = false, Fly = false, WalkSpeed = 16, JumpPower = 50, FlySpeed = 40, AntiFling = false }
+local Misc = { InfJump = false, AntiAFK = false, AutoGun = false, SilentAim = false, AntiVoid = false, PanicKey = true, AutoRejoin = false }
+local Movement = { Noclip = false, Fly = false, WalkSpeed = 16, JumpPower = 50, FlySpeed = 40 }
 local Farm = { On = false, Type = nil, ResetBag = false, ShootBag = false, KillAllBag = false }
 
-local FARM_SPEED = 23
+local FARM_SPEED = 20
+local FARM_DEPTH = 4
 local PANIC_KEY = Enum.KeyCode.P
+
+local refreshESP, stopFarming
 
 local PanicToggles = {}
 local function PT(t)
@@ -64,13 +67,12 @@ end
 local S = {
     roleCache = {}, murdererCache = { plr = nil, time = 0 }, roundActive = false,
     fadeConn = nil, noclipConn = nil, afkConn = nil,
-    flyConn = nil, flyBV = nil, flyBG = nil,
+    flyConn = nil, flyBV = nil, flyBG = nil, flyUpUntil = nil,
     lockConn = nil, triggerConn = nil, fireConn = nil, killConn = nil, throwConn = nil,
-    voidConn = nil, safeCF = nil, evadeBV = nil,
+    voidConn = nil, safeCF = nil,
     beamSegs = {}, beamConn = nil, beamTick = 0,
     fovGui = nil,
-    highlights = {}, tags = {}, gunHL = nil, gunBB = nil, itemHLs = { Coin = {}, Candy = {} },
-    antiFlingConns = {}, antiFlingOn = false,
+    highlights = {}, tags = {}, gunHL = nil, gunBB = nil, itemHLs = { Coin = {} },
     emoteTrack = nil, oldNamecall = nil,
     ffOrig = {}, auraAssets = {}, auraParts = {},
     hatParts = {}, killConns = {},
@@ -82,7 +84,7 @@ local S = {
     texObjects = {},
     ccEffect = nil, lightConn = nil,
     legOrig = {}, headOrig = nil,
-    farm = { active = false, laid = false, tween = nil, holdConn = nil, noclipConn = nil, orig = {}, collected = 0, total = 0, allDone = false, bagBusy = false, startTime = 0, container = nil, containerCheck = 0 },
+    farm = { active = false, laid = false, tween = nil, holdConn = nil, noclipConn = nil, orig = {}, collected = 0, total = 0, allDone = false, seen = false, bagBusy = false, startTime = 0, container = nil, containerCheck = 0, coinId = nil, done = setmetatable({}, { __mode = "k" }) },
 }
 
 local function HRP()
@@ -92,6 +94,57 @@ end
 local function Hum()
     local c = LocalPlayer.Character
     return c and c:FindFirstChildOfClass("Humanoid")
+end
+local S_flyControls
+local S_flyControlsTried = false
+local function flyControls()
+    if S_flyControls then return S_flyControls end
+    if S_flyControlsTried then return nil end
+    local ok, module = pcall(function()
+        local scripts = LocalPlayer:FindFirstChild("PlayerScripts")
+        if not scripts then return nil end
+        S_flyControlsTried = true
+        local req = require
+        return req(scripts:WaitForChild("PlayerModule", 3))
+    end)
+    if ok and type(module) == "table" then
+        local okGet, controls = pcall(function() return module:GetControls() end)
+        if okGet and controls then S_flyControls = controls end
+    end
+    return S_flyControls
+end
+local function flyMoveVector()
+    local cam = workspace.CurrentCamera
+    if not cam then return Vector3.zero end
+    local mv = Vector3.zero
+    local controls = flyControls()
+    if controls then
+        local ok, v = pcall(function() return controls:GetMoveVector() end)
+        if ok and typeof(v) == "Vector3" and v.Magnitude > 0.01 then
+            mv = cam.CFrame:VectorToWorldSpace(v)
+        end
+    end
+    if mv.Magnitude <= 0.01 then
+        if UserInputService:IsKeyDown(Enum.KeyCode.W) then mv = mv + cam.CFrame.LookVector end
+        if UserInputService:IsKeyDown(Enum.KeyCode.S) then mv = mv - cam.CFrame.LookVector end
+        if UserInputService:IsKeyDown(Enum.KeyCode.A) then mv = mv - cam.CFrame.RightVector end
+        if UserInputService:IsKeyDown(Enum.KeyCode.D) then mv = mv + cam.CFrame.RightVector end
+    end
+    if mv.Magnitude <= 0.01 then
+        local hum = Hum()
+        if hum and hum.MoveDirection.Magnitude > 0.05 then
+            mv = hum.MoveDirection
+        end
+    end
+    if UserInputService:IsKeyDown(Enum.KeyCode.Space)
+        or UserInputService:IsKeyDown(Enum.KeyCode.ButtonA)
+        or (S.flyUpUntil and tick() < S.flyUpUntil) then
+        mv = mv + Vector3.yAxis
+    end
+    if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.ButtonB) then
+        mv = mv - Vector3.yAxis
+    end
+    return mv
 end
 
 local function roleFromCache(p)
@@ -113,7 +166,6 @@ local function scanRole(p)
     return nil
 end
 local function getRole(p)
-    if not S.roundActive then return "Innocent" end
     local cached = roleFromCache(p)
     if cached then return cached end
     local scanned = scanRole(p)
@@ -124,7 +176,6 @@ local function getRole(p)
     return "Innocent"
 end
 local function isMurderer(p)
-    if not S.roundActive then return false end
     if not p or p == LocalPlayer or not p.Parent then return false end
     local cached = S.roleCache[p.Name]
     if cached and cached.Dead then return false end
@@ -134,13 +185,12 @@ local function isMurderer(p)
     return hasTool(c, "knife") or hasTool(bp, "knife")
 end
 local function getMurderer()
-    if not S.roundActive then return nil end
     local now = tick()
     local c = S.murdererCache.plr
     if c and c.Parent and c.Character and (now - S.murdererCache.time) < 0.15 then return c end
     local found = nil
     for _, p in ipairs(Players:GetPlayers()) do
-        if p ~= LocalPlayer and isMurderer(p) then found = p break end
+        if p ~= LocalPlayer and isMurderer(p) then found = p; break end
     end
     S.murdererCache.plr = found
     S.murdererCache.time = now
@@ -160,14 +210,12 @@ local function getSheriff()
     return nil
 end
 local function isLocalSheriff()
-    if not S.roundActive then return false end
     if roleFromCache(LocalPlayer) == "Sheriff" then return true end
     local c = LocalPlayer.Character
     local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
     return hasTool(c, "gun") or hasTool(bp, "gun")
 end
 local function isLocalMurderer()
-    if not S.roundActive then return false end
     if roleFromCache(LocalPlayer) == "Murderer" then return true end
     local c = LocalPlayer.Character
     local bp = LocalPlayer:FindFirstChildOfClass("Backpack")
@@ -205,7 +253,7 @@ local function equippedGun()
         for _, t in ipairs(bp:GetChildren()) do
             if t:IsA("Tool") and t.Name:lower():find("gun", 1, true) then
                 local h = Hum()
-                if h then pcall(function() h:EquipTool(t) end) task.wait(0.1) end
+                if h then pcall(function() h:EquipTool(t) end); task.wait(0.1) end
                 return c:FindFirstChild(t.Name)
             end
         end
@@ -214,15 +262,15 @@ local function equippedGun()
 end
 local function shootRemote(gun)
     if not gun then return nil end
-    local e = gun:FindFirstChild("Shoot")
-    if e and e:IsA("RemoteEvent") then return e end
-    local ev = gun:FindFirstChild("Events")
-    if ev then
-        local e2 = ev:FindFirstChild("Shoot")
-        if e2 and e2:IsA("RemoteEvent") then return e2 end
+    local direct = gun:FindFirstChild("Shoot")
+    if direct and (direct:IsA("RemoteEvent") or direct:IsA("RemoteFunction")) then
+        return direct
     end
-    for _, d in ipairs(gun:GetDescendants()) do
-        if d.Name == "Shoot" and d:IsA("RemoteEvent") then return d end
+    for _, name in ipairs({ "ShootGun", "Shoot" }) do
+        local found = gun:FindFirstChild(name, true)
+        if found and (found:IsA("RemoteFunction") or found:IsA("RemoteEvent")) then
+            return found
+        end
     end
     return nil
 end
@@ -234,7 +282,7 @@ local function predict(part, shooterPart)
     if shooterPart then
         relativeVel = relativeVel - shooterPart.AssemblyLinearVelocity
     end
-    return CFrame.new(part.Position + relativeVel * (ping * 1.15))
+    return part.Position + relativeVel * (ping * 1.15)
 end
 local function charFromPart(part)
     local cur = part
@@ -285,6 +333,11 @@ local function fireAt(part, plr, throughWalls)
     if not rem then return false end
     local my = HRP()
     if not my then return false end
+    local aim = predict(part, my) or part.Position
+    if rem:IsA("RemoteFunction") then
+        local ok = pcall(function() rem:InvokeServer(1, aim, "AH") end)
+        return ok
+    end
     local origin
     if throughWalls then
         origin = CFrame.new(part.Position + Vector3.new(0, 3, 0), part.Position)
@@ -292,8 +345,7 @@ local function fireAt(part, plr, throughWalls)
         origin = gunOrigin() or my.CFrame
         if not canShoot(my.Position, part.Position, plr and plr.Character) then return false end
     end
-    local cf = predict(part, my) or CFrame.new(part.Position)
-    return pcall(function() rem:FireServer(origin, cf) end)
+    return pcall(function() rem:FireServer(origin, CFrame.new(aim)) end)
 end
 local function throwKnifeAt(target)
     local knife = localKnife()
@@ -322,7 +374,7 @@ local function nearestVictim()
             local h = p.Character:FindFirstChild("HumanoidRootPart")
             if h then
                 local d = (my.Position - h.Position).Magnitude
-                if d < bd then bd = d best = p end
+                if d < bd then bd = d; best = p end
             end
         end
     end
@@ -402,31 +454,35 @@ local function panicOff()
     Aim.AutoKill = false
     Aim.AutoThrow = false
     Misc.SilentAim = false
-    if S.lockConn then S.lockConn:Disconnect() S.lockConn = nil end
-    if S.triggerConn then S.triggerConn:Disconnect() S.triggerConn = nil end
-    if S.fireConn then S.fireConn:Disconnect() S.fireConn = nil end
-    if S.killConn then S.killConn:Disconnect() S.killConn = nil end
-    if S.throwConn then S.throwConn:Disconnect() S.throwConn = nil end
+    if S.lockConn then S.lockConn:Disconnect(); S.lockConn = nil end
+    if S.triggerConn then S.triggerConn:Disconnect(); S.triggerConn = nil end
+    if S.fireConn then S.fireConn:Disconnect(); S.fireConn = nil end
+    if S.killConn then S.killConn:Disconnect(); S.killConn = nil end
+    if S.throwConn then S.throwConn:Disconnect(); S.throwConn = nil end
     EZ:Notify({ Title = "Panic", Content = "All features disabled.", Style = "Warning", Duration = 3 })
 end
 
 pcall(function()
     S.oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
-        if getnamecallmethod() == "FireServer" and Misc.SilentAim and not checkcaller() then
-            if self:IsA("RemoteEvent") and self.Name == "Shoot" then
+        if Misc.SilentAim and not checkcaller() and typeof(self) == "Instance" then
+            local method = getnamecallmethod()
+            local targetRemote = (method == "FireServer" and self.Name == "Shoot")
+                or (method == "InvokeServer" and (self.Name == "ShootGun" or self.Name == "Shoot"))
+            if targetRemote then
                 local m = getMurderer()
                 if m and m.Character then
                     local tp = targetPart(m.Character)
-                    if tp then
-                        local my = HRP()
-                        local from = my and my.Position or workspace.CurrentCamera.CFrame.Position
-                        if canShoot(from, tp.Position, m.Character) then
-                            local args = table.pack(...)
-                            local cf = predict(tp, my)
-                            if cf then
-                                args[2] = cf
-                                return S.oldNamecall(self, table.unpack(args, 1, args.n))
+                    local my = HRP()
+                    if tp and my and canShoot(my.Position, tp.Position, m.Character) then
+                        local args = table.pack(...)
+                        local pred = predict(tp, my)
+                        if pred and args.n >= 2 then
+                            if method == "FireServer" then
+                                args[2] = CFrame.new(pred)
+                            else
+                                args[2] = pred
                             end
+                            return S.oldNamecall(self, table.unpack(args, 1, args.n))
                         end
                     end
                 end
@@ -444,7 +500,7 @@ local function getFade()
     return gp:FindFirstChild("Fade")
 end
 local function clearHL(p)
-    if S.highlights[p] then S.highlights[p]:Destroy() S.highlights[p] = nil end
+    if S.highlights[p] then S.highlights[p]:Destroy(); S.highlights[p] = nil end
     if S.tags[p] then
         if S.tags[p].bb and S.tags[p].bb.Parent then S.tags[p].bb:Destroy() end
         if S.tags[p].box and S.tags[p].box.Parent then S.tags[p].box:Destroy() end
@@ -514,15 +570,52 @@ local function applyGunESP()
     end
 end
 
+local function nameHas(obj, itemType)
+    return obj and obj.Name:lower():find(itemType:lower(), 1, true) ~= nil
+end
+local function kindFromValue(value, isCandy)
+    if value == nil then return nil end
+    if isCandy then return "Candy" end
+    local v = tostring(value):lower()
+    if v:find("candy", 1, true) then return "Candy" end
+    return "Coin"
+end
+local function itemKind(obj)
+    if not obj then return nil end
+    local candy = obj:GetAttribute("CandyID")
+    local coin = obj:GetAttribute("CoinID")
+    local item = obj:GetAttribute("ItemID")
+    local value = candy or coin or item
+    if value ~= nil then return kindFromValue(value, candy ~= nil) end
+    local visual = obj:FindFirstChild("CoinVisual") or obj:FindFirstChild("CandyVisual")
+    if visual then
+        local c2 = visual:GetAttribute("CandyID")
+        local c1 = visual:GetAttribute("CoinID")
+        local v2 = c2 or c1
+        if v2 ~= nil then return kindFromValue(v2, c2 ~= nil) end
+    end
+    if nameHas(obj, "candy") then return "Candy" end
+    if nameHas(obj, "coin") then return "Coin" end
+    local parent = obj.Parent
+    if parent and (parent:IsA("Model") or parent:IsA("Folder")) then
+        if nameHas(parent, "candy") then return "Candy" end
+        if nameHas(parent, "coin") then return "Coin" end
+    end
+    return nil
+end
 local function isTargetItem(obj, itemType)
     if not obj or not itemType then return false end
     if not obj:IsA("BasePart") then return false end
-    local id = obj:GetAttribute(itemType .. "ID") or obj:GetAttribute("ItemID") or obj:GetAttribute("CoinID")
-    if id == itemType or id == "Coin" or id == "Candy" then return true end
-    local n = obj.Name:lower()
-    if itemType == "Candy" and n:find("candy", 1, true) then return true end
-    if itemType == "Coin" and n:find("coin", 1, true) then return true end
-    return false
+    return itemKind(obj) == itemType
+end
+local function typeMatches(typ, farmType)
+    if not typ then return true end
+    if S.farm.coinId and typ == S.farm.coinId then return true end
+    if typ == farmType then return true end
+    local t = tostring(typ):lower()
+    if farmType == "Candy" then return t:find("candy") ~= nil end
+    if farmType == "Coin" then return t:find("candy") == nil end
+    return true
 end
 
 local function findTargetContainer(itemType)
@@ -534,6 +627,13 @@ local function findTargetContainer(itemType)
     if now - S.farm.containerCheck < 1 then return nil end
     S.farm.containerCheck = now
     local namesToCheck = { "CoinContainer", "CandyContainer", "ItemContainer", "CandyBagContainer" }
+    for _, name in ipairs(namesToCheck) do
+        local direct = workspace:FindFirstChild(name)
+        if direct then
+            S.farm.container = direct
+            return direct
+        end
+    end
     for _, obj in ipairs(workspace:GetChildren()) do
         if obj:IsA("Model") or obj:IsA("Folder") then
             for _, name in ipairs(namesToCheck) do
@@ -582,30 +682,41 @@ local function isItemCollectible(item, itemType)
     if not item or not itemType then return false end
     if not isTargetItem(item, itemType) then return false end
     if not item.CanTouch then return false end
-    if not (item:FindFirstChildWhichIsA("TouchTransmitter") or item:FindFirstChild("TouchInterest")) then return false end
-    if item.Transparency ~= 1 then return false end
-    return true
+    if itemType == "Coin" and item.Transparency ~= 1 then return false end
+    return item:FindFirstChild("TouchInterest") ~= nil or item:FindFirstChild("TouchTransmitter") ~= nil
 end
 
+local function coinDone(coin)
+    return coin ~= nil and S.farm.done[coin] ~= nil
+end
+local function markCoinDone(coin)
+    if coin then S.farm.done[coin] = true end
+end
+local function clearDone()
+    S.farm.done = setmetatable({}, { __mode = "k" })
+end
 local function findNearestItem(container, itemType)
     if not container or not itemType then return nil, math.huge end
     local hrp = HRP()
     if not hrp then return nil, math.huge end
     local best, bd = nil, math.huge
     for _, item in ipairs(container:GetDescendants()) do
-        if isItemCollectible(item, itemType) then
+        if isItemCollectible(item, itemType) and not coinDone(item) then
             local d = (hrp.Position - item.Position).Magnitude
-            if d < bd then bd = d best = item end
+            if d < bd then bd = d; best = item end
         end
     end
     return best, bd
 end
 
+local function isTouchItem(item)
+    return item and (item:FindFirstChild("TouchInterest") or item:FindFirstChild("TouchTransmitter")) ~= nil
+end
 local function countItems(container, itemType)
     if not container or not itemType then return 0, 0 end
     local total, collectible = 0, 0
     for _, item in ipairs(container:GetDescendants()) do
-        if isTargetItem(item, itemType) then
+        if isTargetItem(item, itemType) and isTouchItem(item) then
             total = total + 1
             if isItemCollectible(item, itemType) then collectible = collectible + 1 end
         end
@@ -622,8 +733,8 @@ local function clearItemHL(itemType)
 end
 
 local function applyItemESP(itemType)
-    local isEnabled = (itemType == "Coin" and ESPS.Coin) or (itemType == "Candy" and ESPS.Candy)
-    local color = (itemType == "Coin" and ESPS.CoinColor) or (itemType == "Candy" and ESPS.CandyColor)
+    local isEnabled = itemType == "Coin" and ESPS.Coin
+    local color = ESPS.CoinColor
     if not isEnabled then
         clearItemHL(itemType)
         return
@@ -662,7 +773,7 @@ local function applyRoles(data)
     refreshESP()
 end
 local function hookFade()
-    if S.fadeConn then S.fadeConn:Disconnect() S.fadeConn = nil end
+    if S.fadeConn then S.fadeConn:Disconnect(); S.fadeConn = nil end
     local ev = getFade()
     if not ev then return end
     S.fadeConn = ev.OnClientEvent:Connect(function(...)
@@ -687,10 +798,10 @@ end)
 local function applyESP(plr)
     if plr == LocalPlayer then return end
     local char = plr.Character
-    if not char then clearHL(plr) return end
-    if not S.roundActive then clearHL(plr) return end
+    if not char then clearHL(plr); return end
+    if not S.roundActive then clearHL(plr); return end
     local cached = S.roleCache[plr.Name]
-    if cached and cached.Dead then clearHL(plr) return end
+    if cached and cached.Dead then clearHL(plr); return end
     local role = getRole(plr)
     local col = ROLE_COLORS[role] or ROLE_COLORS.Innocent
     if ESPS.PlayerESP and ESPS.PlayerESPRoles[role] then
@@ -828,7 +939,6 @@ function refreshESP()
     end
     applyGunESP()
     applyItemESP("Coin")
-    applyItemESP("Candy")
 end
 
 local function resetRound()
@@ -839,9 +949,12 @@ local function resetRound()
     S.farm.collected = 0
     S.farm.total = 0
     S.farm.allDone = false
+    S.farm.seen = false
+    S.farm.coinId = nil
     S.farm.bagBusy = false
     S.farm.container = nil
     S.farm.containerCheck = 0
+    clearDone()
     stopFarming()
     clearAllHL()
     refreshESP()
@@ -862,9 +975,12 @@ local function setupRoundListeners()
             S.farm.collected = 0
             S.farm.total = 0
             S.farm.allDone = false
+            S.farm.seen = false
+            S.farm.coinId = nil
             S.farm.bagBusy = false
             S.farm.container = nil
             S.farm.containerCheck = 0
+            clearDone()
             stopFarming()
             clearAllHL()
             refreshESP()
@@ -877,9 +993,12 @@ local function setupRoundListeners()
             S.farm.collected = 0
             S.farm.total = 0
             S.farm.allDone = false
+            S.farm.seen = false
+            S.farm.coinId = nil
             S.farm.bagBusy = false
             S.farm.container = nil
             S.farm.containerCheck = 0
+            clearDone()
             task.wait(0.5)
             refreshESP()
         end)
@@ -887,10 +1006,10 @@ local function setupRoundListeners()
     local coinEvent = gp:FindFirstChild("CoinCollected")
     if coinEvent then
         coinEvent.OnClientEvent:Connect(function(typ, collected, total)
-            if typ == Farm.Type or typ == nil then
+            if Farm.On and typeMatches(typ, Farm.Type or "Coin") then
                 S.farm.collected = tonumber(collected) or S.farm.collected
                 S.farm.total = tonumber(total) or S.farm.total
-                if S.farm.total > 0 and S.farm.collected >= S.farm.total then
+                if S.farm.total > 0 and S.farm.collected >= S.farm.total and not S.farm.allDone then
                     S.farm.allDone = true
                     stopFarming()
                 end
@@ -1043,14 +1162,14 @@ local function beamPath(from, to, tChar)
         params.FilterDescendantsInstances = ignore
         params.IgnoreWater = true
         local res = workspace:Raycast(cur, diff, params)
-        if not res then table.insert(pts, to) break end
-        if tChar and (res.Instance:IsDescendantOf(tChar) or res.Instance == tChar) then table.insert(pts, to) break end
+        if not res then table.insert(pts, to); break end
+        if tChar and (res.Instance:IsDescendantOf(tChar) or res.Instance == tChar) then table.insert(pts, to); break end
         local hp = charFromPart(res.Instance)
-        if hp and hp ~= LocalPlayer and getRole(hp) == "Murderer" then table.insert(pts, to) break end
+        if hp and hp ~= LocalPlayer and getRole(hp) == "Murderer" then table.insert(pts, to); break end
         local hit = res.Position
         local nrm = res.Normal
         local trav = hit - cur
-        if trav.Magnitude < 0.1 then table.insert(pts, to) break end
+        if trav.Magnitude < 0.1 then table.insert(pts, to); break end
         local perp = nrm:Cross(Vector3.yAxis)
         if perp.Magnitude < 0.01 then perp = nrm:Cross(Vector3.xAxis) end
         perp = perp.Unit
@@ -1072,16 +1191,16 @@ local function updateBeam()
     end
     local my = HRP()
     local m = getMurderer()
-    if not my or not m or not m.Character then clearBeam() return end
+    if not my or not m or not m.Character then clearBeam(); return end
     local tp = targetPart(m.Character)
-    if not tp then clearBeam() return end
+    if not tp then clearBeam(); return end
     local pts = beamPath(my.Position, tp.Position, m.Character)
     local need = #pts - 1
-    if need < 1 then clearBeam() return end
+    if need < 1 then clearBeam(); return end
     while #S.beamSegs < need do table.insert(S.beamSegs, beamSeg()) end
     while #S.beamSegs > need do
         local seg = table.remove(S.beamSegs)
-        seg.beam:Destroy() seg.a:Destroy() seg.b:Destroy() seg.p0:Destroy() seg.p1:Destroy()
+        seg.beam:Destroy(); seg.a:Destroy(); seg.b:Destroy(); seg.p0:Destroy(); seg.p1:Destroy()
     end
     local hit = pathHit(my.Position, tp.Position, m.Character)
     local col
@@ -1105,7 +1224,7 @@ local function beamLoop()
     end)
 end
 local function beamStop()
-    if S.beamConn then S.beamConn:Disconnect() S.beamConn = nil end
+    if S.beamConn then S.beamConn:Disconnect(); S.beamConn = nil end
     clearBeam()
 end
 
@@ -1174,7 +1293,7 @@ local function applyForceField()
             local insideTool = false
             local par = part.Parent
             while par and par ~= char do
-                if par:IsA("Tool") then insideTool = true break end
+                if par:IsA("Tool") then insideTool = true; break end
                 par = par.Parent
             end
             if not insideTool then
@@ -1486,9 +1605,9 @@ local WEATHER_CONFIGS = {
     LightRain = { BaseRate = 600, Texture = "rbxasset://textures/particles/sparkles_main.dds", Speed = NumberRange.new(70, 110), Lifetime = NumberRange.new(3, 4), Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.35), NumberSequenceKeypoint.new(0.5, 0.4), NumberSequenceKeypoint.new(1, 0.3) }), SpreadAngle = Vector2.new(8, 8), Acceleration = Vector3.new(0, -18, 0), Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.2), NumberSequenceKeypoint.new(0.7, 0.5), NumberSequenceKeypoint.new(1, 1) }), EmissionDirection = Enum.NormalId.Bottom, LightEmission = 0.5, LightInfluence = 0.3 },
 }
 local function applyWeather()
-    if S.weatherPart then S.weatherPart:Destroy() S.weatherPart = nil end
-    if S.weatherEmitter then S.weatherEmitter:Destroy() S.weatherEmitter = nil end
-    if S.weatherConn then S.weatherConn:Disconnect() S.weatherConn = nil end
+    if S.weatherPart then S.weatherPart:Destroy(); S.weatherPart = nil end
+    if S.weatherEmitter then S.weatherEmitter:Destroy(); S.weatherEmitter = nil end
+    if S.weatherConn then S.weatherConn:Disconnect(); S.weatherConn = nil end
     if not Visual.WeatherOn then return end
     local part = Instance.new("Part")
     part.Size = Vector3.new(200, 1, 200)
@@ -1531,7 +1650,7 @@ local function applyCrosshair()
     for _, o in ipairs(S.crossOutlines) do pcall(function() o:Remove() end) end
     S.crossLines = {}
     S.crossOutlines = {}
-    if S.crossConn then S.crossConn:Disconnect() S.crossConn = nil end
+    if S.crossConn then S.crossConn:Disconnect(); S.crossConn = nil end
     if not Visual.Crosshair then
         UserInputService.MouseIconEnabled = true
         return
@@ -1593,7 +1712,7 @@ local function applyCrosshair()
 end
 
 local function stopToolSpin()
-    if S.spinConn then S.spinConn:Disconnect() S.spinConn = nil end
+    if S.spinConn then S.spinConn:Disconnect(); S.spinConn = nil end
     local char = LocalPlayer.Character
     if char then
         local tool = char:FindFirstChildOfClass("Tool")
@@ -1749,15 +1868,15 @@ local function startLightLoop()
     end)
 end
 local function stopLightLoop()
-    if S.lightConn then S.lightConn:Disconnect() S.lightConn = nil end
+    if S.lightConn then S.lightConn:Disconnect(); S.lightConn = nil end
     if LIGHT_DEFAULTS.Ambient then
         Lighting.Ambient = LIGHT_DEFAULTS.Ambient
         Lighting.ClockTime = LIGHT_DEFAULTS.ClockTime
     end
-    if S.ccEffect then S.ccEffect:Destroy() S.ccEffect = nil end
+    if S.ccEffect then S.ccEffect:Destroy(); S.ccEffect = nil end
 end
 local function applyCC()
-    if S.ccEffect then S.ccEffect:Destroy() S.ccEffect = nil end
+    if S.ccEffect then S.ccEffect:Destroy(); S.ccEffect = nil end
     if not Visual.CCOn then return end
     local cc = Instance.new("ColorCorrectionEffect")
     cc.Name = "CustomColorCorrection"
@@ -1774,24 +1893,38 @@ local function restoreNormalGravity()
     if not hrp then return end
     local g = hrp:FindFirstChild("FarmGravity")
     if g then g:Destroy() end
+    local p = hrp:FindFirstChild("FarmPose")
+    if p then p:Destroy() end
+    local att = hrp:FindFirstChild("FarmHoldAttachment")
+    if att then att:Destroy() end
 end
 local function addFarmGravity()
     local hrp = HRP()
     if not hrp then return end
-    local existing = hrp:FindFirstChild("FarmGravity")
-    if existing then existing:Destroy() end
-    local bp = Instance.new("BodyPosition")
-    bp.Name = "FarmGravity"
-    bp.MaxForce = Vector3.new(0, math.huge, 0)
-    bp.D = 1000
-    bp.P = 10000
-    bp.Position = hrp.Position
-    bp.Parent = hrp
+    restoreNormalGravity()
+    local att = Instance.new("Attachment")
+    att.Name = "FarmHoldAttachment"
+    att.Parent = hrp
+    local hold = Instance.new("LinearVelocity")
+    hold.Name = "FarmGravity"
+    hold.Attachment0 = att
+    hold.RelativeTo = Enum.ActuatorRelativeTo.World
+    hold.VelocityConstraintMode = Enum.VelocityConstraintMode.Vector
+    hold.ForceLimitsEnabled = false
+    hold.VectorVelocity = Vector3.zero
+    hold.Parent = hrp
+    local pose = Instance.new("AlignOrientation")
+    pose.Name = "FarmPose"
+    pose.Attachment0 = att
+    pose.Mode = Enum.OrientationAlignmentMode.OneAttachment
+    pose.CFrame = CFrame.Angles(math.rad(90), 0, 0)
+    pose.RigidityEnabled = true
+    pose.Parent = hrp
 end
 local function farmRestoreParts()
     if next(S.farm.orig) == nil then return end
     local char = LocalPlayer.Character
-    if not char then S.farm.orig = {} return end
+    if not char then S.farm.orig = {}; return end
     for part, data in pairs(S.farm.orig) do
         if part and part.Parent then
             part.CanCollide = data.CanCollide
@@ -1801,7 +1934,7 @@ local function farmRestoreParts()
     S.farm.orig = {}
 end
 local function farmStopNoclip()
-    if S.farm.noclipConn then S.farm.noclipConn:Disconnect() S.farm.noclipConn = nil end
+    if S.farm.noclipConn then S.farm.noclipConn:Disconnect(); S.farm.noclipConn = nil end
 end
 local function farmStartNoclip()
     if S.farm.noclipConn then return end
@@ -1816,8 +1949,8 @@ local function farmStartNoclip()
 end
 
 function stopFarming()
-    if S.farm.holdConn then S.farm.holdConn:Disconnect() S.farm.holdConn = nil end
-    if S.farm.tween then pcall(function() S.farm.tween:Cancel() end) S.farm.tween = nil end
+    if S.farm.holdConn then S.farm.holdConn:Disconnect(); S.farm.holdConn = nil end
+    if S.farm.tween then pcall(function() S.farm.tween:Cancel() end); S.farm.tween = nil end
     farmStopNoclip()
     if not (S.farm.active or S.farm.laid) then return end
     S.farm.active = false
@@ -1862,52 +1995,102 @@ local function startFarming()
     S.farm.active = true
 end
 
+local function farmTween(hrp, point, speed)
+    if not hrp or not hrp.Parent then return false end
+    if S.farm.tween then pcall(function() S.farm.tween:Cancel() end); S.farm.tween = nil end
+    local pose = hrp:FindFirstChild("FarmPose")
+    if pose then pose.Enabled = false end
+    local target = CFrame.new(point) * CFrame.Angles(math.rad(90), 0, 0)
+    local dist = (hrp.Position - point).Magnitude
+    local duration = math.clamp(dist / speed, 0.12, 2.5)
+    local tw = TweenService:Create(hrp, TweenInfo.new(duration, Enum.EasingStyle.Linear), { CFrame = target })
+    S.farm.tween = tw
+    local finished = false
+    local conn = tw.Completed:Connect(function() finished = true end)
+    tw:Play()
+    local startedAt = os.clock()
+    while not finished and os.clock() - startedAt < duration + 1 do
+        RunService.Heartbeat:Wait()
+    end
+    conn:Disconnect()
+    if S.farm.tween == tw then S.farm.tween = nil end
+    if not finished then pcall(function() tw:Cancel() end) end
+    if pose and pose.Parent then pose.Enabled = true end
+    return finished
+end
+
+local function farmContact(hrp, item, farmType)
+    if not hrp or not item or not item.Parent then return false end
+    if not isItemCollectible(item, farmType) then return false end
+    if (hrp.Position - item.Position).Magnitude > 6 then return false end
+    local touched = pcall(function()
+        firetouchinterest(hrp, item, 0)
+    end)
+    if not touched then return false end
+    task.wait(0.12)
+    pcall(function() firetouchinterest(hrp, item, 1) end)
+    return true
+end
+
 task.spawn(function()
     while true do
         RunService.Heartbeat:Wait()
         pcall(function()
             local farmType = Farm.Type
-            if Farm.On and farmType and not S.farm.allDone and LocalPlayer:GetAttribute("Alive") ~= false then
+            local alive = LocalPlayer:GetAttribute("Alive") ~= false
+            if alive then
+                local h = Hum()
+                if h and h.Health <= 0 then alive = false end
+            end
+            if Farm.On and farmType and not S.farm.allDone and alive and S.roundActive then
                 local container = findTargetContainer(farmType)
                 local item, dist = findNearestItem(container, farmType)
                 if item and Farm.On and Farm.Type == farmType then
+                    S.farm.seen = true
+                    local vis = item:FindFirstChild("CoinVisual")
+                    S.farm.coinId = item:GetAttribute("CoinID") or item:GetAttribute("CandyID")
+                        or (vis and (vis:GetAttribute("CoinID") or vis:GetAttribute("CandyID")))
+                        or S.farm.coinId
                     if not S.farm.active then startFarming() end
                     local hrp = HRP()
                     local hum = Hum()
                     if hrp and hum then
                         hrp.Velocity = Vector3.zero
                         hrp.RotVelocity = Vector3.zero
-                        local target = CFrame.new(item.Position - Vector3.new(0, 2.5, 0)) * CFrame.Angles(math.rad(90), 0, 0)
                         farmStartNoclip()
-                        if S.farm.tween then S.farm.tween:Cancel() end
-                        local tweenTime = math.max(dist / FARM_SPEED, 0.15)
-                        S.farm.tween = TweenService:Create(hrp, TweenInfo.new(tweenTime, Enum.EasingStyle.Linear, Enum.EasingDirection.Out), { CFrame = target })
-                        S.farm.tween:Play()
                         if S.farm.holdConn then S.farm.holdConn:Disconnect() end
                         S.farm.holdConn = RunService.Heartbeat:Connect(function()
                             if not Farm.On or not hrp.Parent then return end
                             hrp.Velocity = Vector3.zero
                             hrp.RotVelocity = Vector3.zero
                             local g = hrp:FindFirstChild("FarmGravity")
-                            if g and g:IsA("BodyPosition") then g.Position = hrp.Position end
+                            if g and g:IsA("LinearVelocity") then g.VectorVelocity = Vector3.zero end
                             local h = Hum()
                             if h then h.PlatformStand = true end
                         end)
-                        task.wait(tweenTime + 0.08)
-                        if Farm.On and Farm.Type == farmType and item and item.Parent and isItemCollectible(item, farmType) then
-                            local d = (hrp.Position - item.Position).Magnitude
-                            if d <= 4 then
-                                pcall(function() firetouchinterest(hrp, item, 0) end)
-                                task.wait(0.03)
-                                pcall(function() firetouchinterest(hrp, item, 1) end)
+                        local coinPos = item.Position
+                        if coinPos.Y < (workspace.FallenPartsDestroyHeight or -100) + 20 then
+                            markCoinDone(item)
+                        else
+                            local travelY = coinPos.Y - FARM_DEPTH
+                            farmTween(hrp, Vector3.new(coinPos.X, travelY, coinPos.Z), FARM_SPEED)
+                            farmContact(hrp, item, farmType)
+                            task.wait(0.4)
+                            if Farm.On and Farm.Type == farmType and item and item.Parent and isItemCollectible(item, farmType) then
+                                if farmContact(hrp, item, farmType) then task.wait(0.35) end
                             end
+                            if Farm.On and Farm.Type == farmType and item and item.Parent and isItemCollectible(item, farmType) then
+                                local lx = hrp.CFrame.LookVector
+                                local alt = Vector3.new(coinPos.X + lx.X * 0.4, travelY - 0.5, coinPos.Z + lx.Z * 0.4)
+                                farmTween(hrp, alt, FARM_SPEED)
+                                farmContact(hrp, item, farmType)
+                                task.wait(0.25)
+                            end
+                            markCoinDone(item)
                         end
-                        local checkStart = tick()
-                        while Farm.On and Farm.Type == farmType and item and item.Parent and isItemCollectible(item, farmType) and (tick() - checkStart) < 1.5 and LocalPlayer:GetAttribute("Alive") ~= false do
-                            RunService.Heartbeat:Wait()
-                        end
-                        if S.farm.holdConn then S.farm.holdConn:Disconnect() S.farm.holdConn = nil end
-                        if S.farm.tween then S.farm.tween:Cancel() S.farm.tween = nil end
+                        task.wait(0.1)
+                        if S.farm.holdConn then S.farm.holdConn:Disconnect(); S.farm.holdConn = nil end
+                        if S.farm.tween then pcall(function() S.farm.tween:Cancel() end); S.farm.tween = nil end
                         if hrp.Parent then
                             hrp.Velocity = Vector3.zero
                             hrp.RotVelocity = Vector3.zero
@@ -1929,22 +2112,38 @@ task.spawn(function()
         if Farm.On and not S.farm.bagBusy and S.farm.allDone and LocalPlayer:GetAttribute("Alive") ~= false then
             S.farm.bagBusy = true
             stopFarming()
-            local role = getRole(LocalPlayer)
-            if role == "Innocent" and Farm.ResetBag then
-                EZ:Notify({ Title = "Bag Full", Content = "Resetting character...", Style = "Info", Duration = 2 })
-                task.wait(0.5)
-                local hum = Hum()
-                if hum then hum.Health = 0 end
-                task.wait(6)
-            elseif role == "Sheriff" and Farm.ShootBag then
+            local murderer = isLocalMurderer()
+            local sheriff = isLocalSheriff()
+            if murderer and Farm.KillAllBag then
+                EZ:Notify({ Title = "Bag Full", Content = "Killing all players...", Style = "Info", Duration = 2 })
+                killAllAura()
+            elseif sheriff and Farm.ShootBag then
                 local m = getMurderer()
                 if m and m.Character then
                     local tp = targetPart(m.Character)
                     if tp then fireAt(tp, m, true) end
                 end
-            elseif role == "Murderer" and Farm.KillAllBag then
-                EZ:Notify({ Title = "Bag Full", Content = "Killing all players...", Style = "Info", Duration = 2 })
-                killAllAura()
+            elseif Farm.ResetBag and not murderer then
+                EZ:Notify({ Title = "Bag Full", Content = "Resetting character...", Style = "Info", Duration = 2 })
+                task.wait(0.4)
+                local oldChar = LocalPlayer.Character
+                local hum = Hum()
+                if hum then hum.Health = 0 end
+                local started = tick()
+                while (tick() - started) < 10 do
+                    task.wait(0.2)
+                    local c = LocalPlayer.Character
+                    local h = Hum()
+                    if c and c ~= oldChar and h and h.Health > 0 then break end
+                end
+                task.wait(0.8)
+                S.farm.allDone = false
+                S.farm.seen = false
+                S.farm.coinId = nil
+                S.farm.collected = 0
+                S.farm.total = 0
+                S.farm.container = nil
+                S.farm.containerCheck = 0
             end
             S.farm.bagBusy = false
         end
@@ -1988,34 +2187,35 @@ local function startFly()
     local hum = Hum()
     if not hrp or not hum then return end
     hum.PlatformStand = true
-    S.flyBV = Instance.new("BodyVelocity")
-    S.flyBV.MaxForce = Vector3.new(1e5, 1e5, 1e5)
-    S.flyBV.Parent = hrp
-    S.flyBG = Instance.new("BodyGyro")
-    S.flyBG.MaxTorque = Vector3.new(1e5, 1e5, 1e5)
-    S.flyBG.P = 1e4
-    S.flyBG.Parent = hrp
     S.flyConn = RunService.Heartbeat:Connect(function()
         if not Movement.Fly then return end
         local cur = HRP()
         if not cur then return end
-        if not S.flyBV or not S.flyBV.Parent then return end
+        local hum = Hum()
+        if hum and not hum.PlatformStand then hum.PlatformStand = true end
+        if not S.flyBV or not S.flyBV.Parent then
+            S.flyBV = Instance.new("BodyVelocity")
+            S.flyBV.MaxForce = Vector3.new(1e5, 1e5, 1e5)
+            S.flyBV.P = 1250
+            S.flyBV.Parent = cur
+        end
+        if not S.flyBG or not S.flyBG.Parent then
+            S.flyBG = Instance.new("BodyGyro")
+            S.flyBG.MaxTorque = Vector3.new(1e5, 1e5, 1e5)
+            S.flyBG.P = 1e4
+            S.flyBG.Parent = cur
+        end
         local cam = workspace.CurrentCamera
-        local mv = Vector3.zero
-        if UserInputService:IsKeyDown(Enum.KeyCode.W) then mv = mv + cam.CFrame.LookVector end
-        if UserInputService:IsKeyDown(Enum.KeyCode.S) then mv = mv - cam.CFrame.LookVector end
-        if UserInputService:IsKeyDown(Enum.KeyCode.A) then mv = mv - cam.CFrame.RightVector end
-        if UserInputService:IsKeyDown(Enum.KeyCode.D) then mv = mv + cam.CFrame.RightVector end
-        if UserInputService:IsKeyDown(Enum.KeyCode.Space) then mv = mv + Vector3.yAxis end
-        if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) then mv = mv - Vector3.yAxis end
-        S.flyBV.Velocity = mv.Magnitude > 0 and mv.Unit * Movement.FlySpeed or Vector3.zero
+        if not cam then return end
+        local mv = flyMoveVector()
+        S.flyBV.Velocity = mv.Magnitude > 0.01 and mv.Unit * Movement.FlySpeed or Vector3.zero
         S.flyBG.CFrame = cam.CFrame
     end)
 end
 local function stopFly()
-    if S.flyConn then S.flyConn:Disconnect() S.flyConn = nil end
-    if S.flyBV then S.flyBV:Destroy() S.flyBV = nil end
-    if S.flyBG then S.flyBG:Destroy() S.flyBG = nil end
+    if S.flyConn then S.flyConn:Disconnect(); S.flyConn = nil end
+    if S.flyBV then S.flyBV:Destroy(); S.flyBV = nil end
+    if S.flyBG then S.flyBG:Destroy(); S.flyBG = nil end
     local hum = Hum()
     if hum then hum.PlatformStand = false end
 end
@@ -2024,7 +2224,7 @@ local function startVoid()
     S.voidConn = RunService.Heartbeat:Connect(function()
         if not Misc.AntiVoid then return end
         local hrp = HRP()
-        if not hrp then S.safeCF = nil return end
+        if not hrp then S.safeCF = nil; return end
         if hrp.Position.Y >= 10 then S.safeCF = hrp.CFrame
         elseif hrp.Position.Y <= -30 and S.safeCF then
             hrp.CFrame = S.safeCF
@@ -2033,98 +2233,8 @@ local function startVoid()
     end)
 end
 local function stopVoid()
-    if S.voidConn then S.voidConn:Disconnect() S.voidConn = nil end
+    if S.voidConn then S.voidConn:Disconnect(); S.voidConn = nil end
     S.safeCF = nil
-end
-
-local function getBestEvadePoint(myPos, mPos, mChar)
-    local bestPoint = nil
-    local bestScore = -math.huge
-    local myChar = LocalPlayer.Character
-    for i = 1, 24 do
-        local angle = (i / 24) * math.pi * 2
-        local offset = Vector3.new(math.cos(angle), 0, math.sin(angle)) * 40
-        local candidate = myPos + offset
-        local params = RaycastParams.new()
-        params.FilterType = Enum.RaycastFilterType.Exclude
-        params.FilterDescendantsInstances = { myChar, mChar }
-        local res = workspace:Raycast(myPos, candidate - myPos, params)
-        if not res then
-            local distToMurderer = (candidate - mPos).Magnitude
-            local distToMe = (candidate - myPos).Magnitude
-            local score = distToMurderer - (distToMe * 0.1)
-            if score > bestScore then
-                bestScore = score
-                bestPoint = candidate
-            end
-        end
-    end
-    return bestPoint
-end
-
-local function evadeTick()
-    if not Misc.Evade or isLocalMurderer() then
-        if S.evadeBV then S.evadeBV:Destroy() S.evadeBV = nil end
-        return
-    end
-    local my = HRP()
-    if not my then return end
-    local m = getMurderer()
-    if m and m.Character then
-        local mh = m.Character:FindFirstChild("HumanoidRootPart")
-        if mh then
-            local d = (my.Position - mh.Position).Magnitude
-            if d < 35 then
-                local evadePoint = getBestEvadePoint(my.Position, mh.Position, m.Character)
-                if not evadePoint then
-                    local away = (my.Position - mh.Position).Unit
-                    evadePoint = my.Position + away * 40
-                end
-                if not S.evadeBV or not S.evadeBV.Parent then
-                    S.evadeBV = Instance.new("BodyVelocity")
-                    S.evadeBV.MaxForce = Vector3.new(1e5, 1e5, 1e5)
-                    S.evadeBV.Parent = my
-                end
-                local dir = (evadePoint - my.Position).Unit
-                S.evadeBV.Velocity = dir * 50
-                return
-            end
-        end
-    end
-    if S.evadeBV then S.evadeBV:Destroy() S.evadeBV = nil end
-end
-
-local function startAntiFling()
-    if S.antiFlingOn then return end
-    S.antiFlingOn = true
-    local function off(p)
-        if p == LocalPlayer then return end
-        local c = p.Character
-        local h = c and c:FindFirstChild("HumanoidRootPart")
-        if h then h.CanCollide = false end
-    end
-    for _, p in ipairs(Players:GetPlayers()) do off(p) end
-    table.insert(S.antiFlingConns, Players.PlayerAdded:Connect(function(p)
-        p.CharacterAdded:Connect(function(c)
-            task.wait(0.1)
-            if S.antiFlingOn then
-                local h = c:FindFirstChild("HumanoidRootPart")
-                if h then h.CanCollide = false end
-            end
-        end)
-    end))
-end
-local function stopAntiFling()
-    S.antiFlingOn = false
-    local function on(p)
-        if p == LocalPlayer then return end
-        local c = p.Character
-        local h = c and c:FindFirstChild("HumanoidRootPart")
-        if h then h.CanCollide = true end
-    end
-    for _, p in ipairs(Players:GetPlayers()) do on(p) end
-    for _, c in ipairs(S.antiFlingConns) do c:Disconnect() end
-    S.antiFlingConns = {}
 end
 
 local EMOTES = {
@@ -2145,7 +2255,7 @@ local function playEmote(id)
     if not h then return end
     local an = h:FindFirstChildOfClass("Animator")
     if not an then return end
-    if S.emoteTrack then pcall(function() S.emoteTrack:Stop(0.1) end) S.emoteTrack = nil end
+    if S.emoteTrack then pcall(function() S.emoteTrack:Stop(0.1) end); S.emoteTrack = nil end
     local anim = Instance.new("Animation")
     anim.AnimationId = "rbxassetid://" .. id
     local ok, track = pcall(function() return an:LoadAnimation(anim) end)
@@ -2210,6 +2320,7 @@ local FarmTab = Window:AddTab({ Title = "Farm", Icon = "trending-up" })
 local MovementTab = Window:AddTab({ Title = "Movement", Icon = "zap" })
 local TeleportTab = Window:AddTab({ Title = "Teleport", Icon = "navigation" })
 local PlayersTab = Window:AddTab({ Title = "Players", Icon = "users" })
+local ServerTab = Window:AddTab({ Title = "Server", Icon = "globe" })
 local Emotes = Window:AddTab({ Title = "Emotes", Icon = "star" })
 local Config = Window:AddTab({ Title = "Config", Icon = "sliders" })
 local Credits = Window:AddTab({ Title = "Credits", Icon = "info" })
@@ -2223,12 +2334,12 @@ end })
 Main:AddSlider({ Title = "Jump Power", Description = "Jump height", Min = 10, Max = 200, Default = 50, Step = 5, Flag = "JumpPower", Callback = function(v)
     Movement.JumpPower = v
     local h = Hum()
-    if h then h.JumpPower = v h.UseJumpPower = true end
+    if h then h.JumpPower = v; h.UseJumpPower = true end
 end })
 PT(Main:AddToggle({ Title = "Infinite Jump", Description = "Jump again while airborne", Flag = "InfJump", Default = false, Callback = function(v) Misc.InfJump = v end }))
 PT(Main:AddToggle({ Title = "Anti-AFK", Description = "Block the idle kick", Flag = "AntiAFK", Default = true, Callback = function(v)
     Misc.AntiAFK = v
-    if S.afkConn then S.afkConn:Disconnect() S.afkConn = nil end
+    if S.afkConn then S.afkConn:Disconnect(); S.afkConn = nil end
     if v then
         local vu = game:GetService("VirtualUser")
         S.afkConn = LocalPlayer.Idled:Connect(function()
@@ -2244,7 +2355,7 @@ PT(Main:AddToggle({ Title = "Panic Key", Description = "Press P to disable every
 Combat:AddSection({ Title = "aimbot" })
 local lockToggle = PT(Combat:AddToggle({ Title = "Aim Lock", Description = "Smooth camera lock on the target head", Flag = "AimLock", Default = false, Callback = function(v)
     Aim.LockOn = v
-    if S.lockConn then S.lockConn:Disconnect() S.lockConn = nil end
+    if S.lockConn then S.lockConn:Disconnect(); S.lockConn = nil end
     if v then
         S.lockConn = RunService.RenderStepped:Connect(function()
             if not Aim.LockOn then return end
@@ -2309,7 +2420,7 @@ end })
 Combat:AddSection({ Title = "trigger" })
 PT(Combat:AddToggle({ Title = "Trigger Bot", Description = "Fire when the crosshair is over the murderer", Flag = "Trigger", Default = false, Callback = function(v)
     Aim.Trigger = v
-    if S.triggerConn then S.triggerConn:Disconnect() S.triggerConn = nil end
+    if S.triggerConn then S.triggerConn:Disconnect(); S.triggerConn = nil end
     if v then
         local last = 0
         S.triggerConn = RunService.RenderStepped:Connect(function()
@@ -2337,7 +2448,7 @@ end }))
 Combat:AddSlider({ Title = "Trigger Range", Description = "Maximum trigger distance", Min = 20, Max = 500, Default = 300, Step = 10, Flag = "TriggerRange", Callback = function(v) Aim.TriggerRange = v end })
 PT(Combat:AddToggle({ Title = "Auto Fire", Description = "Continuous fire at the murderer", Flag = "AutoFire", Default = false, Callback = function(v)
     Aim.AutoFire = v
-    if S.fireConn then S.fireConn:Disconnect() S.fireConn = nil end
+    if S.fireConn then S.fireConn:Disconnect(); S.fireConn = nil end
     if v then
         local last = 0
         S.fireConn = RunService.RenderStepped:Connect(function()
@@ -2360,30 +2471,30 @@ PT(Combat:AddToggle({ Title = "Silent Aim", Description = "Manual shots redirect
 Combat:AddSection({ Title = "sheriff" })
 PT(Combat:AddToggle({ Title = "Auto Kill Murderer", Description = "Fire through walls while you hold the gun", Flag = "AutoKill", Default = false, Callback = function(v)
     Aim.AutoKill = v
-    if S.killConn then S.killConn:Disconnect() S.killConn = nil end
-    if v then
-        local last = 0
-        S.killConn = RunService.RenderStepped:Connect(function()
-            if not Aim.AutoKill then return end
+end }))
+task.spawn(function()
+    local last = 0
+    local busy = false
+    while true do
+        RunService.Heartbeat:Wait()
+        pcall(function()
+            if not Aim.AutoKill or busy then return end
             if not isLocalSheriff() then return end
+            local now = tick()
+            if now - last < 0.15 then return end
             local m = getMurderer()
             if not m or not m.Character then return end
             local tp = targetPart(m.Character)
-            local mh = m.Character:FindFirstChild("HumanoidRootPart")
-            if not tp or not mh then return end
-            local gun = equippedGun()
-            if not gun then return end
-            local rem = shootRemote(gun)
-            if not rem then return end
-            local now = tick()
-            if now - last < 0.15 then return end
+            if not tp then return end
             last = now
-            local origin = CFrame.new(tp.Position + Vector3.new(0, 3, 0), tp.Position)
-            local cf = predict(tp, HRP()) or CFrame.new(tp.Position)
-            pcall(function() rem:FireServer(origin, cf) end)
+            busy = true
+            task.spawn(function()
+                pcall(fireAt, tp, m, true)
+                busy = false
+            end)
         end)
     end
-end }))
+end)
 Combat:AddToggle({ Title = "Wall Check", Description = "Skip shots blocked by walls", Flag = "WallCheck", Default = true, Callback = function(v) Aim.WallCheck = v end })
 Combat:AddButton({ Title = "Shoot Murderer", Description = "Fire once at the current murderer", ButtonText = "Shoot", Callback = function()
     local m = getMurderer()
@@ -2421,7 +2532,7 @@ end })
 Combat:AddSection({ Title = "murderer" })
 PT(Combat:AddToggle({ Title = "Auto Knife Throw", Description = "Throw the knife at the nearest player in sight", Flag = "AutoThrow", Default = false, Callback = function(v)
     Aim.AutoThrow = v
-    if S.throwConn then S.throwConn:Disconnect() S.throwConn = nil end
+    if S.throwConn then S.throwConn:Disconnect(); S.throwConn = nil end
     if v then
         local last = 0
         S.throwConn = RunService.Heartbeat:Connect(function()
@@ -2640,10 +2751,10 @@ ESPTab:AddDropdown({ Title = "Tag Options", Description = "Extra elements on the
     refreshESP()
 end })
 ESPTab:AddSection({ Title = "role colors" })
-ESPTab:AddColorPicker({ Title = "Murderer Color", Description = "Color used for murderer highlights", Default = Color3.fromRGB(255, 0, 0), Flag = "ColMurderer", Callback = function(c) ROLE_COLORS.Murderer = c refreshESP() end })
-ESPTab:AddColorPicker({ Title = "Sheriff Color", Description = "Color used for sheriff highlights", Default = Color3.fromRGB(0, 132, 255), Flag = "ColSheriff", Callback = function(c) ROLE_COLORS.Sheriff = c refreshESP() end })
-ESPTab:AddColorPicker({ Title = "Innocent Color", Description = "Color used for innocent highlights", Default = Color3.fromRGB(56, 255, 112), Flag = "ColInnocent", Callback = function(c) ROLE_COLORS.Innocent = c refreshESP() end })
-ESPTab:AddColorPicker({ Title = "Hero Color", Description = "Color used for hero highlights", Default = Color3.fromRGB(255, 200, 0), Flag = "ColHero", Callback = function(c) ROLE_COLORS.Hero = c refreshESP() end })
+ESPTab:AddColorPicker({ Title = "Murderer Color", Description = "Color used for murderer highlights", Default = Color3.fromRGB(255, 0, 0), Flag = "ColMurderer", Callback = function(c) ROLE_COLORS.Murderer = c; refreshESP() end })
+ESPTab:AddColorPicker({ Title = "Sheriff Color", Description = "Color used for sheriff highlights", Default = Color3.fromRGB(0, 132, 255), Flag = "ColSheriff", Callback = function(c) ROLE_COLORS.Sheriff = c; refreshESP() end })
+ESPTab:AddColorPicker({ Title = "Innocent Color", Description = "Color used for innocent highlights", Default = Color3.fromRGB(56, 255, 112), Flag = "ColInnocent", Callback = function(c) ROLE_COLORS.Innocent = c; refreshESP() end })
+ESPTab:AddColorPicker({ Title = "Hero Color", Description = "Color used for hero highlights", Default = Color3.fromRGB(255, 200, 0), Flag = "ColHero", Callback = function(c) ROLE_COLORS.Hero = c; refreshESP() end })
 ESPTab:AddSection({ Title = "items & beam" })
 PT(ESPTab:AddToggle({ Title = "Gun ESP", Description = "Highlight and label the dropped gun", Flag = "GunESP", Default = false, Callback = function(v)
     ESPS.Gun = v
@@ -2657,22 +2768,13 @@ ESPTab:AddColorPicker({ Title = "Coin Color", Description = "Color used for coin
     ESPS.CoinColor = c
     if ESPS.Coin then applyItemESP("Coin") end
 end })
-PT(ESPTab:AddToggle({ Title = "Candy ESP", Description = "Highlight every candy on the map", Flag = "CandyESP", Default = false, Callback = function(v)
-    ESPS.Candy = v
-    applyItemESP("Candy")
-end }))
-ESPTab:AddColorPicker({ Title = "Candy Color", Description = "Color used for candy highlights", Default = Color3.fromRGB(255, 105, 180), Flag = "CandyColor", Callback = function(c)
-    ESPS.CandyColor = c
-    if ESPS.Candy then applyItemESP("Candy") end
-end })
 PT(ESPTab:AddToggle({ Title = "Trap ESP", Description = "Highlight murderer traps in red", Flag = "TrapESP", Default = false, Callback = function(v) ESPS.Trap = v end }))
 PT(ESPTab:AddToggle({ Title = "Beam to Murderer", Description = "Path line that bends around walls", Flag = "Beam", Default = false, Callback = function(v)
     ESPS.Beam = v
     if v then beamLoop() else beamStop() end
 end }))
 
-FarmTab:AddSection({ Title = "coin & candy farm" })
-local coinFarmToggle, candyFarmToggle
+FarmTab:AddSection({ Title = "coin farm" })
 local function setFarm(type, state)
     if state then
         stopFarming()
@@ -2680,21 +2782,23 @@ local function setFarm(type, state)
         Farm.Type = type
         S.farm.container = nil
         S.farm.containerCheck = 0
+        clearDone()
         S.farm.allDone = false
+        S.farm.seen = false
+        S.farm.coinId = nil
         S.farm.collected = 0
         S.farm.total = 0
         S.farm.startTime = os.time()
         S.farm.bagBusy = false
-        if type == "Coin" and candyFarmToggle then candyFarmToggle:Set(false, true) end
-        if type == "Candy" and coinFarmToggle then coinFarmToggle:Set(false, true) end
         task.spawn(function()
             task.wait(0.3)
             local c = findTargetContainer(type)
-            if c then
-                local total, collectible = countItems(c, type)
+            local total, collectible = 0, 0
+            if c then total, collectible = countItems(c, type) end
+            if total > 0 and collectible > 0 then
                 EZ:Notify({ Title = "Farm", Content = "Found " .. total .. " " .. type:lower() .. "s (" .. collectible .. " collectible).", Style = "Success", Duration = 3 })
             else
-                EZ:Notify({ Title = "Farm", Content = "No " .. type .. "Container found. Wait for the round to start.", Style = "Warning", Duration = 3 })
+                EZ:Notify({ Title = "Farm", Content = "No " .. type:lower() .. "s yet. Waiting for the round to start.", Style = "Warning", Duration = 3 })
             end
         end)
     else
@@ -2706,8 +2810,7 @@ local function setFarm(type, state)
     end
 end
 
-coinFarmToggle = PT(FarmTab:AddToggle({ Title = "Farm Coins", Description = "Lie down, fly through walls and collect every coin", Flag = "FarmCoins", Default = false, Callback = function(v) setFarm("Coin", v) end }))
-candyFarmToggle = PT(FarmTab:AddToggle({ Title = "Farm Candy", Description = "Lie down, fly through walls and collect every candy", Flag = "FarmCandy", Default = false, Callback = function(v) setFarm("Candy", v) end }))
+PT(FarmTab:AddToggle({ Title = "Farm Coins", Description = "Lie down, fly through walls and collect every coin", Flag = "FarmCoins", Default = false, Callback = function(v) setFarm("Coin", v) end }))
 
 FarmTab:AddSection({ Title = "bag full actions" })
 PT(FarmTab:AddToggle({ Title = "Reset When Bag Full", Description = "Innocent: respawn as soon as the bag is full", Flag = "BagReset", Default = false, Callback = function(v) Farm.ResetBag = v end }))
@@ -2723,11 +2826,13 @@ task.spawn(function()
             local hh = math.floor(elapsed / 3600)
             local mm = math.floor((elapsed % 3600) / 60)
             local ss = math.floor(elapsed % 60)
-            local statusText = "Waiting"
+            local statusText = "Waiting for round"
             if S.farm.allDone then
-                statusText = "All items collected"
+                statusText = "Bag full"
             elseif S.farm.active then
                 statusText = "Farming"
+            elseif S.roundActive then
+                statusText = "Waiting for coins"
             end
             local rate = 0
             if elapsed > 0 and S.farm.collected > 0 then
@@ -2749,24 +2854,16 @@ MovementTab:AddSlider({ Title = "Fly Speed", Description = "Flight velocity", Mi
 MovementTab:AddSection({ Title = "modifiers" })
 PT(MovementTab:AddToggle({ Title = "Noclip", Description = "Walk through solid objects", Flag = "Noclip", Default = false, Callback = function(v)
     Movement.Noclip = v
-    if S.noclipConn then S.noclipConn:Disconnect() S.noclipConn = nil end
+    if S.noclipConn then S.noclipConn:Disconnect(); S.noclipConn = nil end
     if v then
         S.noclipConn = RunService.Stepped:Connect(function() setNoClip(true) end)
     else
         if not S.farm.active then setNoClip(false) end
     end
 end }))
-PT(MovementTab:AddToggle({ Title = "Auto Evade Murderer", Description = "Run to the farthest point away from the murderer", Flag = "Evade", Default = false, Callback = function(v)
-    Misc.Evade = v
-    if not v and S.evadeBV then S.evadeBV:Destroy() S.evadeBV = nil end
-end }))
 PT(MovementTab:AddToggle({ Title = "Anti-Void", Description = "Return to last safe ground if you fall", Flag = "AntiVoid", Default = false, Callback = function(v)
     Misc.AntiVoid = v
     if v then startVoid() else stopVoid() end
-end }))
-PT(MovementTab:AddToggle({ Title = "Anti-Fling", Description = "Disable collision on other players", Flag = "AntiFling", Default = false, Callback = function(v)
-    Movement.AntiFling = v
-    if v then startAntiFling() else stopAntiFling() end
 end }))
 
 TeleportTab:AddSection({ Title = "roles" })
@@ -2840,27 +2937,42 @@ PlayersTab:AddButton({ Title = "Stop Spectating", Description = "Return to your 
     local h = Hum()
     if h then workspace.CurrentCamera.CameraSubject = h end
 end })
-PlayersTab:AddSection({ Title = "server" })
-PlayersTab:AddButton({ Title = "Rejoin", Description = "Reconnect to this server", ButtonText = "Rejoin", Callback = function()
-    pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LocalPlayer) end)
-end })
-PlayersTab:AddButton({ Title = "Server Hop", Description = "Join a different public server", ButtonText = "Hop", Callback = function()
-    pcall(function() TeleportService:Teleport(game.PlaceId, LocalPlayer) end)
-end })
-PT(PlayersTab:AddToggle({ Title = "Auto Rejoin", Description = "Rejoin the same server automatically when kicked", Flag = "AutoRejoin", Default = false, Callback = function(v)
-    Misc.AutoRejoin = v
-    if v then
-        EZ:Notify({ Title = "Auto Rejoin", Content = "Will reconnect on kick.", Style = "Success", Duration = 2 })
-    end
-end }))
 
 Emotes:AddSection({ Title = "animations" })
 Emotes:AddButton({ Title = "Stop Emote", Description = "Stop the looping animation", ButtonText = "Stop", Callback = function()
-    if S.emoteTrack then pcall(function() S.emoteTrack:Stop(0.1) end) S.emoteTrack = nil end
+    if S.emoteTrack then pcall(function() S.emoteTrack:Stop(0.1) end); S.emoteTrack = nil end
 end })
 for _, e in ipairs(EMOTES) do
     Emotes:AddButton({ Title = e.name, Description = "Loop this animation for everyone to see", ButtonText = "Play", Callback = function() playEmote(e.id) end })
 end
+
+ServerTab:AddSection({ Title = "server" })
+ServerTab:AddButton({ Title = "Rejoin Server", Description = "Reconnect to this server", ButtonText = "Rejoin", Callback = function()
+    pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, LocalPlayer) end)
+end })
+ServerTab:AddButton({ Title = "Server Hop", Description = "Join the smallest available server", ButtonText = "Hop", Callback = function()
+    local ok, result = pcall(function()
+        local url = "https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Asc&limit=100"
+        return HttpService:JSONDecode(game:HttpGet(url))
+    end)
+    if not ok or not result or not result.data then
+        EZ:Notify({ Title = "Server", Content = "Could not fetch the server list.", Style = "Error", Duration = 3 })
+        return
+    end
+    local pick = nil
+    for _, srv in ipairs(result.data) do
+        if srv.id ~= game.JobId and tonumber(srv.playing) < tonumber(srv.maxPlayers) then
+            if not pick or (tonumber(srv.playing) or 0) < (tonumber(pick.playing) or 0) then pick = srv end
+        end
+    end
+    if not pick then
+        EZ:Notify({ Title = "Server", Content = "No open servers found.", Style = "Warning", Duration = 3 })
+        return
+    end
+    EZ:Notify({ Title = "Server", Content = "Hopping to a server with " .. tostring(pick.playing) .. " players.", Style = "Info", Duration = 3 })
+    task.wait(0.3)
+    pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, pick.id, LocalPlayer) end)
+end })
 
 Window:BuildConfigSection(Config)
 
@@ -2890,6 +3002,7 @@ workspace.DescendantAdded:Connect(function(obj)
 end)
 
 UserInputService.JumpRequest:Connect(function()
+    if Movement.Fly then S.flyUpUntil = tick() + 0.25 end
     if Misc.InfJump then
         local h = Hum()
         if h then h:ChangeState(Enum.HumanoidStateType.Jumping) end
@@ -2914,7 +3027,6 @@ UserInputService.InputBegan:Connect(function(input, gp)
 end)
 
 RunService.Heartbeat:Connect(function()
-    evadeTick()
     if Visual.ForceField then applyForceField() end
     if Visual.FFTools then applyFFTools() end
 end)
@@ -2974,7 +3086,20 @@ LocalPlayer.CharacterAdded:Connect(function(char)
     S.safeCF = nil
     S.emoteTrack = nil
     S.spinGrip = nil
-    if S.evadeBV then S.evadeBV:Destroy() S.evadeBV = nil end
+    if S.farm.holdConn then S.farm.holdConn:Disconnect(); S.farm.holdConn = nil end
+    if S.farm.tween then pcall(function() S.farm.tween:Cancel() end); S.farm.tween = nil end
+    farmStopNoclip()
+    S.farm.active = false
+    S.farm.laid = false
+    S.farm.orig = {}
+    if Farm.On then
+        S.farm.allDone = false
+        S.farm.seen = false
+        S.farm.coinId = nil
+        S.farm.container = nil
+        S.farm.containerCheck = 0
+        S.farm.bagBusy = false
+    end
     clearBeam()
     restoreNormalGravity()
     char:WaitForChild("Humanoid")
@@ -3000,7 +3125,7 @@ end)
 task.spawn(function()
     while true do
         task.wait(1)
-        if ESPS.PlayerESP or ESPS.NameESP or ESPS.Gun or ESPS.Coin or ESPS.Candy then refreshESP() end
+        if ESPS.PlayerESP or ESPS.NameESP or ESPS.Gun or ESPS.Coin then refreshESP() end
     end
 end)
 

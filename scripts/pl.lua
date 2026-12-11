@@ -204,6 +204,7 @@ local PL_FlyToggle = nil
 local PL_FlyBV = nil
 local PL_FlyBG = nil
 local PL_FlyConn = nil
+local PL_FlyUpUntil = nil
 local PL_LightSaved = nil
 local PL_CollisionScripts = nil
 
@@ -571,6 +572,81 @@ local function PL_ApplyStats()
     end
 end
 
+local PL_FlyControls
+local PL_FlyControlsTried = false
+local function PL_GetFlyControls()
+    if PL_FlyControls then
+        return PL_FlyControls
+    end
+    if PL_FlyControlsTried then
+        return nil
+    end
+    local ok, module = pcall(function()
+        local scripts = PL_LocalPlayer:FindFirstChild("PlayerScripts")
+        if not scripts then
+            return nil
+        end
+        PL_FlyControlsTried = true
+        local req = require
+        return req(scripts:WaitForChild("PlayerModule", 3))
+    end)
+    if ok and type(module) == "table" then
+        local okGet, controls = pcall(function()
+            return module:GetControls()
+        end)
+        if okGet and controls then
+            PL_FlyControls = controls
+        end
+    end
+    return PL_FlyControls
+end
+
+local function PL_FlyMoveVector()
+    local cam = PL_Camera()
+    if not cam then
+        return Vector3.zero
+    end
+    local move = Vector3.zero
+    local controls = PL_GetFlyControls()
+    if controls then
+        local ok, v = pcall(function()
+            return controls:GetMoveVector()
+        end)
+        if ok and typeof(v) == "Vector3" and v.Magnitude > 0.01 then
+            move = cam.CFrame:VectorToWorldSpace(v)
+        end
+    end
+    if move.Magnitude <= 0.01 then
+        if PL_UserInput:IsKeyDown(Enum.KeyCode.W) then
+            move += cam.CFrame.LookVector
+        end
+        if PL_UserInput:IsKeyDown(Enum.KeyCode.S) then
+            move -= cam.CFrame.LookVector
+        end
+        if PL_UserInput:IsKeyDown(Enum.KeyCode.A) then
+            move -= cam.CFrame.RightVector
+        end
+        if PL_UserInput:IsKeyDown(Enum.KeyCode.D) then
+            move += cam.CFrame.RightVector
+        end
+    end
+    if move.Magnitude <= 0.01 then
+        local hum = PL_Humanoid()
+        if hum and hum.MoveDirection.Magnitude > 0.05 then
+            move = hum.MoveDirection
+        end
+    end
+    if PL_UserInput:IsKeyDown(Enum.KeyCode.Space)
+        or PL_UserInput:IsKeyDown(Enum.KeyCode.ButtonA)
+        or (PL_FlyUpUntil and tick() < PL_FlyUpUntil) then
+        move += Vector3.yAxis
+    end
+    if PL_UserInput:IsKeyDown(Enum.KeyCode.LeftControl) or PL_UserInput:IsKeyDown(Enum.KeyCode.ButtonB) then
+        move -= Vector3.yAxis
+    end
+    return move
+end
+
 local function PL_FlyStop()
     if PL_FlyConn then
         PL_FlyConn:Disconnect()
@@ -629,25 +705,7 @@ local function PL_FlyStart()
             return
         end
         local cf = cam.CFrame
-        local move = Vector3.zero
-        if PL_UserInput:IsKeyDown(Enum.KeyCode.W) then
-            move += cf.LookVector
-        end
-        if PL_UserInput:IsKeyDown(Enum.KeyCode.S) then
-            move -= cf.LookVector
-        end
-        if PL_UserInput:IsKeyDown(Enum.KeyCode.A) then
-            move -= cf.RightVector
-        end
-        if PL_UserInput:IsKeyDown(Enum.KeyCode.D) then
-            move += cf.RightVector
-        end
-        if PL_UserInput:IsKeyDown(Enum.KeyCode.Space) then
-            move += Vector3.yAxis
-        end
-        if PL_UserInput:IsKeyDown(Enum.KeyCode.LeftControl) then
-            move -= Vector3.yAxis
-        end
+        local move = PL_FlyMoveVector()
         if move.Magnitude > 0 then
             PL_FlyBV.Velocity = move.Unit * PL_Config.FlySpeed
         else
@@ -1875,6 +1933,9 @@ local function PL_Unload()
 end
 
 PL_Track(PL_UserInput.JumpRequest:Connect(function()
+    if PL_Config.Fly then
+        PL_FlyUpUntil = tick() + 0.25
+    end
     if not PL_Running or not PL_Config.InfJump then
         return
     end
