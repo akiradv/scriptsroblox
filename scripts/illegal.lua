@@ -1,5 +1,5 @@
 local IS_Eazy = loadstring(game:HttpGet("https://raw.githubusercontent.com/akiradv/eazyuilib/refs/heads/main/eazyui.lua"))()
-local IS_Version = "1.1.1"
+local IS_Version = "1.2.0"
 local IS_UIVersion = IS_Eazy.Version
 
 local IS_Players = game:GetService("Players")
@@ -31,24 +31,54 @@ if type(IS_Shared) ~= "table" then
 end
 if type(IS_Shared.Restores) ~= "table" then IS_Shared.Restores = {} end
 
+if type(IS_Shared.Bindings) == "table" then
+    for _, connection in ipairs(IS_Shared.Bindings) do
+        pcall(function() connection:Disconnect() end)
+    end
+end
+IS_Shared.Bindings = {}
+
 local IS_CurveSchema = 2
 
 local IS_Config = IS_Shared.Config
 if type(IS_Config) ~= "table" then
-    IS_Config = {
-        InfStamina = false,
-        AntiAFK = true,
-        CurveAssist = false,
-        CurveSide = "Right",
-        CurveRandomSide = false,
-        CurveRandomPower = false,
-        AutoDribble = false,
-    }
+    IS_Config = {}
     IS_Shared.Config = IS_Config
+end
+
+local IS_Defaults = {
+    InfStamina = false,
+    AntiAFK = true,
+    CurveAssist = false,
+    CurveSide = "Right",
+    CurveRandomSide = false,
+    CurveRandomPower = false,
+    AutoDribble = false,
+}
+for key, value in pairs(IS_Defaults) do
+    if IS_Config[key] == nil then IS_Config[key] = value end
 end
 if IS_Config.CurveSide ~= "Left" and IS_Config.CurveSide ~= "Right" then
     IS_Config.CurveSide = "Right"
 end
+IS_Config.FlickAssist = nil
+IS_Config.FlickReach = nil
+IS_Config.FlickShot = nil
+IS_Config.FlickSnap = nil
+IS_Config.AutoSprint = nil
+IS_Config.AntiRagdoll = nil
+IS_Config.SilentAim = nil
+IS_Config.PerfectCharge = nil
+IS_Config.AimCorner = nil
+IS_Config.AimSpread = nil
+IS_Config.AimHitChance = nil
+IS_Config.AimAwayFromKeeper = nil
+IS_Config.AimRange = nil
+IS_Config.CurveNearGoal = nil
+IS_Config.CurveGoalRange = nil
+IS_Config.CurveWithAim = nil
+IS_Config.TackleAim = nil
+IS_Config.TackleRange = nil
 
 local IS_Roll = IS_Shared.Roll
 if type(IS_Roll) ~= "table" then
@@ -62,14 +92,22 @@ local IS_Tune = {
     FireGrace = 0.06, RearAim = 0.55, RearBehind = 0.20, KickRange = 24,
     KickAim = 0.45, KickFlight = 0.40, KickRecordLife = 1.4, PowerFloor = 0.5,
     MaxStreak = 2, CooldownFloor = 0.02, HopLimit = 100, HopDelay = 0.5,
+    CandidateRefresh = 0.03,
+    ObstacleRange = 3.2, ObstaclePush = 0.45, ObstacleRefresh = 0.5,
+    SafeDepthMargin = 1.4, SafeDepthRefresh = 0.5, TargetStandoff = 1.1,
+    StuckSample = 0.6, StuckMove = 0.4, StuckPush = 0.45, StuckProbe = 4,
+    ExclusionRefresh = 0.1,
+    CurveManual = 0.08,
 }
 
 local IS_Running = true
 local IS_Connections = {}
 local IS_Window
+local IS_DribbleTick
 
 local function IS_Track(connection)
     table.insert(IS_Connections, connection)
+    if type(IS_Shared.Bindings) == "table" then table.insert(IS_Shared.Bindings, connection) end
     return connection
 end
 
@@ -89,38 +127,44 @@ local function IS_Flat(v)
     return Vector3.new(v.X, 0, v.Z)
 end
 
-local function IS_Root(character): any
+local function IS_Root(character)
     return character and character:FindFirstChild("HumanoidRootPart")
 end
 
-local function IS_Humanoid(character): any
+local function IS_Humanoid(character)
     return character and character:FindFirstChildOfClass("Humanoid")
 end
 
 local function IS_Require(obj)
-    local done, ok, value = false, false, nil
+    local ok, value = pcall(require, obj)
+    if ok then return value end
+    local done, spawnedOk, spawnedValue = false, false, nil
     task.spawn(function()
-        ok, value = pcall(require, obj)
+        spawnedOk, spawnedValue = pcall(require, obj)
         done = true
     end)
     local deadline = os.clock() + 30
     while not done and os.clock() < deadline do task.wait(0.02) end
-    if done and ok then return value end
+    if done and spawnedOk then return spawnedValue end
     return nil
 end
 
 local function IS_LoadModule(path)
     local obj = IS_ReplicatedStorage
     for name in string.gmatch(path, "[^%.]+") do
-        obj = obj:WaitForChild(name, 10)
-        if not obj then return nil end
+        local child = obj:FindFirstChild(name)
+        if not child then
+            child = obj:WaitForChild(name, 10)
+        end
+        if not child then return nil end
+        obj = child
     end
     local result = IS_Require(obj)
     if type(result) == "table" then return result end
     return nil
 end
 
-local IS_M: { [string]: any } = {}
+local IS_M = {}
 local IS_ModulePaths = {
     ShootClient = "Client.Gameplay.Actions.Shoot",
     KickCore = "Modules.Actions.KickCore",
@@ -134,6 +178,9 @@ local IS_ModulePaths = {
     Ragdoll = "Modules.Characters.Ragdoll",
     SlideTackle = "Modules.Actions.SlideTackle",
     Hitboxes = "Modules.Gameplay.HitboxSettings",
+    Renderer = "Client.Gameplay.Ball.Renderer",
+    Controllers = "Modules.Characters.CharacterControllers",
+    BarricadeStrikes = "Modules.Items.BarricadeStrikes",
 }
 
 local IS_OldCore = IS_Shared.Modules and IS_Shared.Modules.KickCore
@@ -223,6 +270,7 @@ local function IS_LocalCharging()
     return true
 end
 
+
 local function IS_CurvePower()
     local curves = IS_M.CurvedKicks
     if type(curves) ~= "table" then return 0 end
@@ -257,9 +305,13 @@ local function IS_RollCurve()
     IS_Roll.lastSign = sign
 end
 
-local function IS_CurveTarget()
+local function IS_CurveTarget(raw)
     if not IS_Config.CurveAssist then return nil end
     if not IS_LocalCharging() then
+        IS_Roll.active = false
+        return nil
+    end
+    if IS_Finite(raw) and math.abs(raw) > IS_Tune.CurveManual then
         IS_Roll.active = false
         return nil
     end
@@ -280,36 +332,109 @@ local function IS_CurveTick()
     if not charging then IS_Roll.active = false end
 end
 
-local function IS_InstallCurveHook()
-    if IS_Shared.CurveHooked then
-        return IS_Shared.CurveSchema == IS_CurveSchema
-    end
-    local core = IS_M.KickCore
-    if not (core and type(core.LimitCurveChange) == "function") then return false end
-    local ok = IS_Hook(core, "LimitCurveChange", function(callOriginal)
-        return function(current, target, dt)
-            if type(current) == "number" and type(target) == "number" then
-                local resolve = IS_Shared.CurveResolve
-                local desired = nil
-                if type(resolve) == "function" then
-                    local okResolve, value = pcall(resolve)
-                    if okResolve then desired = value end
-                end
-                if desired then
-                    return callOriginal(current, desired, dt)
-                end
-            end
-            return callOriginal(current, target, dt)
-        end
-    end)
-    if ok then
-        IS_Shared.CurveHooked = true
-        IS_Shared.CurveSchema = IS_CurveSchema
-    end
-    return ok
+local IS_CurveHooks = IS_Shared.CurveHooks
+if type(IS_CurveHooks) ~= "table" then
+    IS_CurveHooks = {}
+    IS_Shared.CurveHooks = IS_CurveHooks
 end
 
+local function IS_UninstallCurveHook()
+    local core = IS_M.KickCore
+    if not core then
+        IS_Shared.CurveHooked = false
+        IS_Shared.CurveSchema = nil
+        return
+    end
+    for index = #IS_CurveHooks, 1, -1 do
+        local record = IS_CurveHooks[index]
+        if record.object == core and core.LimitCurveChange == record.replacement then
+            pcall(function() core.LimitCurveChange = record.original end)
+            table.remove(IS_CurveHooks, index)
+        end
+    end
+    IS_Shared.CurveHooked = false
+    IS_Shared.CurveSchema = nil
+end
+
+local function IS_InstallCurveHook()
+    local core = IS_M.KickCore
+    if not (core and type(core.LimitCurveChange) == "function") then return false end
+    for index = #IS_CurveHooks, 1, -1 do
+        local record = IS_CurveHooks[index]
+        if record.object ~= core or core.LimitCurveChange ~= record.replacement then
+            table.remove(IS_CurveHooks, index)
+        end
+    end
+    if #IS_CurveHooks > 0 then
+        IS_Shared.CurveHooked = true
+        IS_Shared.CurveSchema = IS_CurveSchema
+        return true
+    end
+    local original = core.LimitCurveChange
+    local function wrapper(current, target, dt)
+        if type(current) == "number" and type(target) == "number" then
+            local resolve = IS_Shared.CurveResolve
+            local desired = nil
+            if type(resolve) == "function" then
+                local okResolve, value = pcall(resolve, target)
+                if okResolve and IS_Finite(value) then desired = value end
+            end
+            if desired then
+                return original(current, desired, dt)
+            end
+        end
+        return original(current, target, dt)
+    end
+    local ok = pcall(function() core.LimitCurveChange = wrapper end)
+    if not (ok and core.LimitCurveChange == wrapper) then return false end
+    IS_CurveHooks[#IS_CurveHooks + 1] = { object = core, original = original, replacement = wrapper }
+    IS_Shared.CurveHooked = true
+    IS_Shared.CurveSchema = IS_CurveSchema
+    return true
+end
+
+
 local IS_StaminaToken = 0
+local IS_StaminaFallback = { on = false, installed = false }
+
+local function IS_InstallStaminaFallback()
+    if IS_StaminaFallback.installed then return true end
+    local installed = false
+    local sprint = IS_M.ActionSprint
+    if not sprint then
+        sprint = IS_LoadModule("Modules.Actions.Sprint")
+        IS_M.ActionSprint = sprint
+    end
+    if sprint then
+        for _, key in ipairs({ "GetDrainAmount", "GetSpendAmount" }) do
+            if type(sprint[key]) == "function" then
+                local ok = IS_Hook(sprint, key, function(orig)
+                    return function(...)
+                        if IS_StaminaFallback.on then return 0 end
+                        return orig(...)
+                    end
+                end)
+                installed = installed or ok
+            end
+        end
+    end
+    local hit = IS_M.BallHitStamina
+    if not hit then
+        hit = IS_LoadModule("Modules.Actions.BallHitStamina")
+        IS_M.BallHitStamina = hit
+    end
+    if hit and type(hit.GetCost) == "function" then
+        local ok = IS_Hook(hit, "GetCost", function(orig)
+            return function(...)
+                if IS_StaminaFallback.on then return 0 end
+                return orig(...)
+            end
+        end)
+        installed = installed or ok
+    end
+    IS_StaminaFallback.installed = installed
+    return installed
+end
 
 local function IS_SetStamina(on)
     local sprint = IS_M.Sprint
@@ -321,23 +446,29 @@ local function IS_ToggleInfStamina(enable)
     IS_Config.InfStamina = enable == true
     if not enable then
         IS_SetStamina(false)
+        IS_StaminaFallback.on = false
         return true
     end
     if not IS_SetStamina(true) then
-        IS_Config.InfStamina = false
-        IS_Notify("Infinite Stamina", "Sprint module not found in this game build.", "Error", 6)
-        return false
+        if IS_InstallStaminaFallback() then
+            IS_StaminaFallback.on = true
+        else
+            IS_Config.InfStamina = false
+            IS_Notify("Infinite Stamina", "Sprint module not found in this game build.", "Error", 6)
+            return false
+        end
     end
     IS_StaminaToken += 1
     local token = IS_StaminaToken
     task.spawn(function()
         while IS_Running and IS_Config.InfStamina and token == IS_StaminaToken do
-            IS_SetStamina(true)
+            if not IS_StaminaFallback.on then IS_SetStamina(true) end
             task.wait(1)
         end
     end)
     return true
 end
+
 
 local function IS_IsKeeper(character)
     local match = IS_M.Match
@@ -387,15 +518,24 @@ local function IS_ResolveByUserId(userId)
     return nil
 end
 
+local IS_CandidateCache = { at = 0, list = {} }
+
 local function IS_Candidates()
+    local now = os.clock()
+    if now - IS_CandidateCache.at < IS_Tune.CandidateRefresh then
+        return IS_CandidateCache.list
+    end
+    IS_CandidateCache.at = now
+
     local list, seen = {}, {}
     local mine = IS_LocalPlayer.Character
     local function add(character, actor)
         if not character or seen[character] or character == mine then return end
         if not character:IsA("Model") then return end
-        local root = IS_Root(character)
-        local hum = IS_Humanoid(character)
-        if root and hum and hum.Health > 0 then
+        local root = character:FindFirstChild("HumanoidRootPart")
+        if not root then return end
+        local hum = character:FindFirstChildOfClass("Humanoid")
+        if hum and hum.Health > 0 then
             seen[character] = true
             list[#list + 1] = { root = root, character = character, actor = actor or character }
         end
@@ -411,19 +551,42 @@ local function IS_Candidates()
             for _, child in ipairs(npcs:GetChildren()) do add(child, child) end
         end
     end
+    IS_CandidateCache.list = list
     return list
 end
+
+local IS_Barricades = { at = 0, list = {} }
+
+local function IS_BarricadeParts()
+    local now = os.clock()
+    if now - IS_Barricades.at < IS_Tune.ObstacleRefresh then return IS_Barricades.list end
+    IS_Barricades.at = now
+    local list = {}
+    local module = IS_M.BarricadeStrikes
+    if module and type(module.GetReplicatedBoundaryParts) == "function" then
+        pcall(function()
+            local parts = module.GetReplicatedBoundaryParts()
+            if type(parts) == "table" then
+                for _, part in ipairs(parts) do
+                    if part and part.Parent then list[#list + 1] = part end
+                end
+            end
+        end)
+    end
+    IS_Barricades.list = list
+    return list
+end
+
 
 local IS_Slides = setmetatable({}, { __mode = "k" })
 local IS_Kicks = setmetatable({}, { __mode = "k" })
 local IS_Dodge = { startedAt = 0, durations = {} }
-local IS_Dribble = { nextScan = 0, lastFire = 0, firedKey = nil }
-local IS_DribbleTick
+local IS_Dribble = { nextScan = 0, lastFire = 0, firedRoot = nil, firedKind = nil }
 
-local function IS_SlideAge(character)
+local function IS_SlideAge(character, now)
     local ok, untilTime = pcall(IS_M.SlideTackle.GetSlidingUntil, character)
     if not (ok and IS_Finite(untilTime)) then return nil end
-    return IS_Workspace:GetServerTimeNow() - (untilTime - IS_Slide.total)
+    return now - (untilTime - IS_Slide.total)
 end
 
 local function IS_TravelAt(age)
@@ -452,7 +615,7 @@ local function IS_ConnectAttackWatch()
     local ball = remotes and remotes:FindFirstChild("Ball")
     if not ball then return end
     for _, child in ipairs(ball:GetChildren()) do
-        local remote: any = child
+        local remote = child
         if remote.Name ~= "State" and (remote:IsA("RemoteEvent") or remote:IsA("UnreliableRemoteEvent")) then
             local ok, connection = pcall(function()
                 return remote.OnClientEvent:Connect(function(kind, userId, ...)
@@ -581,7 +744,7 @@ local function IS_SlideThreat(hrp, entry, now, lead)
     local distance = offset.Magnitude
     if distance > IS_Tune.ScanRange or distance < 0.05 then return nil end
 
-    local age = IS_SlideAge(character)
+    local age = IS_SlideAge(character, now)
     local direction
     local record = IS_Slides[character]
     if record and now - record.seen < 2.5 then
@@ -651,8 +814,7 @@ local function IS_SlideThreat(hrp, entry, now, lead)
     return { root = root, kind = "SLIDE", fireAt = fireAt, score = target }
 end
 
-local function IS_FindThreat(hrp)
-    local now = IS_Workspace:GetServerTimeNow()
+local function IS_FindThreat(hrp, now)
     local span = IS_DodgeSpan()
     local lead = IS_Tune.FireLead
     if span > 0 then lead = math.min(lead, span * 0.25) end
@@ -683,9 +845,11 @@ IS_DribbleTick = function(immediate)
     if IS_IsRagdolled() then return end
     if IS_DodgeActive() then return end
 
-    local threat = IS_FindThreat(hrp)
+    local serverNow = IS_Workspace:GetServerTimeNow()
+    local threat = IS_FindThreat(hrp, serverNow)
     if not threat then
-        IS_Dribble.firedKey = nil
+        IS_Dribble.firedRoot = nil
+        IS_Dribble.firedKind = nil
         return
     end
 
@@ -701,8 +865,7 @@ IS_DribbleTick = function(immediate)
     end
 
     if now < threat.fireAt then return end
-    local key = tostring(threat.root) .. ":" .. threat.kind
-    if IS_Dribble.firedKey == key then return end
+    if IS_Dribble.firedRoot == threat.root and IS_Dribble.firedKind == threat.kind then return end
     if now - IS_Dribble.lastFire < IS_Tune.FireGap then return end
 
     local okInput, input = pcall(controls.CreateInput, "Dribble")
@@ -711,10 +874,12 @@ IS_DribbleTick = function(immediate)
         pcall(function() input.UserInputState = Enum.UserInputState.Begin end)
     end
 
-    IS_Dribble.firedKey = key
+    IS_Dribble.firedRoot = threat.root
+    IS_Dribble.firedKind = threat.kind
     IS_Dribble.lastFire = now
     pcall(IS_M.Dodge.HandleInputBegan, input, false)
 end
+
 
 local GK = { Enabled = false, Detail = "", Loaded = false }
 local GKM = {}
@@ -727,10 +892,11 @@ local GKS = {
     rushKey = nil, rushSince = 0, rushScan = 0, rushSeen = 0,
     posTarget = nil, posKey = nil, posActive = false,
     coverFrame = nil, coverNext = 0, allowPositioning = false,
-    lastPosFrame = nil,
-    ballSignature = nil,
-    lastBallHeight = 0, lastLateralGap = 0,
-    coverPressing = false,
+    lastPosFrame = nil, ballSignature = nil,
+    lastBallHeight = 0, lastLateralGap = 0, coverPressing = false,
+    pushUntil = 0, pushSide = nil, stuckAt = 0, stuckPos = nil,
+    detourSide = nil, detourUntil = 0,
+    lastReapply = 0,
 }
 
 local GK_DirectionToken = {
@@ -744,13 +910,17 @@ local GKCfg = {
     diveWindow = 1.10, sampleStep = 0.01, goalBuffer = 0.045,
     planRate = 12, urgentRate = 30, urgentWindow = 0.55,
     positionAssist = true, preShotCover = true, manualFirst = true, homeDepth = 8,
-    closeRush = true, rushRange = 12, rushCloseRange = 8, rushBoxRange = 20,
-    rushAlignMin = 0.72, rushAlignWeight = 2.5, rushContactWeight = 0.15,
-    rushDepthGuard = 1.0, rushDepthAlign = 0.25,
-    rushContactWindow = 0.35, rushBoxContactWindow = 0.6,
+    closeRush = true, rushRange = 14, rushCloseRange = 9, rushBoxRange = 22,
+    rushAlignMin = 0.85, rushAlignWeight = 2.5, rushContactWeight = 0.15,
+    rushDepthGuard = 3.0, rushDepthAlign = 0.35,
+    rushContactWindow = 0.5, rushBoxContactWindow = 0.7,
+    rushPathHorizon = 0.3, rushProbeDistance = 7,
+    rushLeadTime = 0.25, rushMaxLateral = 2.5,
+    safeDepthPushCap = 4,
     boxDepth = 28, boxDepthMargin = 2, coverRange = 65, lateralStep = 14,
     delayedCap = 18, coverLead = 0.10, coverLeadCap = 2,
-    homeStart = 2.5, homeStop = 1.25, airCarrier = true, frameAge = 0.12,
+    homeStart = 1.2, homeStop = 0.5, airCarrier = true, frameAge = 0.12,
+    closeDepthFloor = 3, closeDepthScale = 0.28,
     overheadHeight = 1.5, overheadRange = 9,
     sideFirst = true, sideFirstThreshold = 1.5,
     lateralCommit = 0.5, farLateralFloor = 0.25,
@@ -759,21 +929,27 @@ local GKCfg = {
     pressRange = 14, pressGap = 2.5, idlePressGap = 1.5, pressDepthCap = 16,
     comeOutMin = 4, comeOutMax = 12,
     coverMinGap = 2, coverWideMargin = 22,
-    coverStop = 0.45, coverStart = 0.90,
-    threatStop = 0.65, threatStart = 1.15,
+    coverStop = 0.25, coverStart = 0.7,
+    threatStop = 0.35, threatStart = 0.8,
     depthFirstThreshold = 1.4, depthFirstSideScale = 0.2,
-    approachDivisor = 3, moveResponse = 0.14, targetResponse = 0.16,
-    coverTargetResponse = 0.06, targetDeadzone = 0.20, manualGrace = 0.18,
-    diveContactFloor = 0.03,
+    approachDivisor = 1.5, moveResponse = 0.10, targetResponse = 0.10,
+    coverTargetResponse = 0.05, targetDeadzone = 0.20, manualGrace = 0.18,
+    minMoveFactor = 0.5,
+    moveDeadzone = 0.12, threatDeadzone = 0.10, coverDeadzone = 0.10,
+    moveRamp = 1.4, recoverRamp = 1.0, escapeRamp = 1.2,
+    recoverSideScale = 0.45, lateDepthScale = 0.35,
+    turnResetDot = -0.6, avoidKeep = 0.55, avoidBlend = 0.85,
+    gaitRate = 2.1, gaitAmount = 0.06, softStopDistance = 0.6,
+    manualInputGrace = 0.12, diveContactFloor = 0.03,
     carrierBallGap = 9, pathShoulderScale = 0.4,
     stateGapGrace = 0.40, stateGapRetry = 0.04,
     planBudgetFraction = 0.30, planBudgetFloor = 0.006,
     urgentDelayedCap = 3, urgentSkipAssist = true, refineWinnerAssist = true,
     assistRescue = true, assistRescueCount = 3,
-    reapplyMove = true, clobberEpsilon = 0.05,
+    reapplyMove = true,
     airborneDiveBlock = 0.03, jumpMinHeight = 2.0, jumpMaxLateral = 4.0,
     holdMinClearance = 0.15,
-    coverRefresh = 0.05, rushScan = 0.05, rushSeenTimeout = 0.15, rushConfirm = 0.02,
+    coverRefresh = 0.05, rushScan = 0.05, rushSeenTimeout = 0.2, rushConfirm = 0.02,
     manualActionGrace = 0.30, jumpCooldown = 0.65, jumpTakeoffRise = 0.035,
     jumpTakeoffDelayMin = 0.015, jumpTakeoffDelayMax = 0.20, jumpRequestTimeout = 0.45,
     plannerSampleMaxAge = 0.09, rejectCooldownFloor = 0.25, stateFutureTolerance = 0.10,
@@ -793,11 +969,10 @@ local GKCfg = {
     highBallDepthDrop = 2.5, highBallDepthMin = 3.5, highBallHeight = 5,
     halfWidthInset = 2, pressSideInset = 1, coverSideInset = 1.5,
     centralityWidthPad = 6, jumpQueueBlend = 0.7, jumpQueueNew = 0.3,
-    pathTravelMin = 0.001, reapplyMinMagnitude = 0.001,
-    clobberDotThreshold = 0.99, stopDotThreshold = 0.99,
+    pathTravelMin = 0.001, reapplyMinMagnitude = 0.001, stopDotThreshold = 0.99, unstickMinMove = 0.6,
     boxDepthLow = -1, boxDepthHighPad = 6,
-    pathDepthLow = -1.5, pathDepthHighPad = 8, pathSidePad = 4,
-    carrierVerticalSpeed = 6, carrierCloseMin = 0.25,
+    pathDepthLow = -8, pathDepthHighPad = 10, pathSidePad = 7,
+    carrierVerticalSpeed = 6, carrierCloseMin = 0.15,
     carrierFacing = 0.4, carrierClosing = 1, carrierRunAway = 4,
     sortDelayWeight = 0.2, sortJumpDivePenalty = 0.10,
     delayCandidates = { 0.05, 0.10, 0.20, 0.30 },
@@ -809,11 +984,24 @@ local GKCfg = {
     divePathMin = 0.05, idleSpeed = 2,
     urgentAlphaRemaining = 0.35, midDepthScale = 0.6, settleCap = 0.15,
     idleRetry = 0.1, rushRestoreMin = 0.01,
+    emergencyRange = 7, emergencyEta = 0.22, sidestepScale = 0.85,
+    emergencyHeightMargin = 2, approachSpeed = 2, approachMargin = 4, approachMaxDepth = 18,
+    detourStep = 3.2, detourMinFree = 1.5, detourHold = 0.45,
+    ownCrossingHorizon = 1.6, ownCrossingStep = 0.03, ownCrossingLead = 0.10,
+    ownCrossingPreferDepth = 14, ownCrossingHeight = 6, volleyAllowDepth = 24,
+    diveBypassEta = 0.3, diveBypassRange = 6,
 }
 
 local GK_RP = RaycastParams.new()
 GK_RP.FilterType = Enum.RaycastFilterType.Exclude
 GK_RP.RespectCanCollide = true
+
+local GK_BarrierRP = RaycastParams.new()
+GK_BarrierRP.FilterType = Enum.RaycastFilterType.Include
+GK_BarrierRP.RespectCanCollide = false
+
+local GK_SafeDepth = { at = 0, goal = nil, value = 0 }
+local GK_Excl = { at = 0, char = nil, list = {} }
 
 local function GKFlat(v)
     return Vector3.new(v.X, 0, v.Z)
@@ -875,6 +1063,50 @@ local function GKLoad()
     return true
 end
 
+local function GKGoalHalfWidth(context)
+    local goal = context.goal
+    local frame, size, axis = goal.CFrame, goal.Size, context.right
+    return math.max(GKCfg.half, (
+        math.abs(frame.RightVector:Dot(axis)) * size.X
+        + math.abs(frame.UpVector:Dot(axis)) * size.Y
+        + math.abs(frame.LookVector:Dot(axis)) * size.Z
+    ) * GKCfg.half)
+end
+
+local function GKBarricadeDepth(context)
+    local now = os.clock()
+    if GK_SafeDepth.goal == context.goal and now - GK_SafeDepth.at < IS_Tune.SafeDepthRefresh then
+        return GK_SafeDepth.value
+    end
+    GK_SafeDepth.at = now
+    GK_SafeDepth.goal = context.goal
+    GK_SafeDepth.value = 0
+    local parts = IS_BarricadeParts()
+    if #parts == 0 then return 0 end
+    GK_BarrierRP.FilterDescendantsInstances = parts
+    local width = GKGoalHalfWidth(context)
+    local forward = context.forward
+    local best = 0
+    for _, offset in ipairs({ 0, width * 0.5, -width * 0.5, width * 0.9, -width * 0.9 }) do
+        local origin = context.goal.Position + context.right * offset + Vector3.new(0, 1.5, 0)
+        local hit = IS_Workspace:Raycast(origin, forward * GKCfg.boxDepth, GK_BarrierRP)
+        if hit then
+            local thickness = 0
+            local part = hit.Instance
+            if part and part:IsA("BasePart") then
+                local cf, size = part.CFrame, part.Size
+                thickness = math.abs(cf.RightVector:Dot(forward)) * size.X
+                    + math.abs(cf.UpVector:Dot(forward)) * size.Y
+                    + math.abs(cf.LookVector:Dot(forward)) * size.Z
+            end
+            local clear = hit.Distance + thickness + IS_Tune.SafeDepthMargin
+            if clear > best then best = clear end
+        end
+    end
+    GK_SafeDepth.value = best
+    return best
+end
+
 local function GKInputActive()
     if IS_UserInput:GetFocusedTextBox() then return true end
     for _, key in ipairs({ Enum.KeyCode.W, Enum.KeyCode.A, Enum.KeyCode.S, Enum.KeyCode.D }) do
@@ -908,9 +1140,7 @@ local function GKStopMove()
 end
 
 local function GKFinishMotion(cancel)
-    if GKS.controller and cancel then
-        pcall(GKS.controller.Cancel)
-    end
+    if GKS.controller and cancel then pcall(GKS.controller.Cancel) end
     GKS.controller = nil
     if GKS.lockHeld and GKS.lockName then
         pcall(GKM.Movement.UnlockMovement, GKS.lockName)
@@ -937,6 +1167,11 @@ local function GKReleaseAll()
     GKS.coverFrame = nil
     GKS.ballSignature = nil
     GKS.allowPositioning = false
+    GKS.pushUntil = 0
+    GKS.pushSide = nil
+    GKS.detourSide = nil
+    GKS.detourUntil = 0
+    GKS.stuckPos = nil
 end
 
 local function GKBlocked(char, root)
@@ -1005,14 +1240,79 @@ local function GKContext(root, state)
     }
 end
 
-local function GKGoalHalfWidth(context)
-    local goal = context.goal
-    local frame, size, axis = goal.CFrame, goal.Size, context.right
-    return math.max(GKCfg.half, (
-        math.abs(frame.RightVector:Dot(axis)) * size.X
-        + math.abs(frame.UpVector:Dot(axis)) * size.Y
-        + math.abs(frame.LookVector:Dot(axis)) * size.Z
-    ) * GKCfg.half)
+local function GKExclusions(char)
+    local now = os.clock()
+    if GK_Excl.char == char and now - GK_Excl.at < IS_Tune.ExclusionRefresh then
+        return GK_Excl.list
+    end
+    local list = { char }
+    local okBall, ball = pcall(GKM.Renderer.GetBall)
+    if okBall and ball then list[#list + 1] = ball end
+    GK_Excl.char = char
+    GK_Excl.at = now
+    GK_Excl.list = list
+    return list
+end
+
+local function GKHitBlocks(hit)
+    if not hit then return false end
+    local model = hit.Instance:FindFirstAncestorOfClass("Model")
+    if model and model:FindFirstChildOfClass("Humanoid") then return false end
+    return true
+end
+
+local function GKPathFree(origin, delta, exclusions)
+    GK_RP.FilterDescendantsInstances = exclusions
+    return not GKHitBlocks(IS_Workspace:Raycast(origin, delta, GK_RP))
+end
+
+local function GKDetourSide(root, context, exclusions)
+    local length = IS_Tune.ObstacleRange * 2
+    local step = GKCfg.detourStep
+    local candidates = {
+        context.right, -context.right, context.forward, -context.forward,
+        GKUnit(context.forward + context.right, context.forward),
+        GKUnit(context.forward - context.right, context.forward),
+        GKUnit(-context.forward + context.right, -context.forward),
+        GKUnit(-context.forward - context.right, -context.forward),
+    }
+    local best, bestFree = nil, 0
+    for _, side in ipairs(candidates) do
+        local free = 0
+        local origin = root.Position
+        while free < length do
+            local advance = math.min(step, length - free)
+            local clear = true
+            for _, lift in ipairs({ 0, 1.2 }) do
+                if not GKPathFree(origin + Vector3.new(0, lift, 0), side * advance, exclusions) then
+                    clear = false
+                    break
+                end
+            end
+            if not clear then break end
+            origin = origin + side * advance
+            free = free + advance
+        end
+        if free >= length then return side end
+        if free > bestFree then best, bestFree = side, free end
+    end
+    if best and bestFree >= GKCfg.detourMinFree then return best end
+    return nil
+end
+
+local function GKClampTarget(root, target, exclusions)
+    local origin = root.Position
+    local flat = GKFlat(target - origin)
+    local dist = flat.Magnitude
+    if dist < 0.5 then return target end
+    local dir = flat.Unit
+    GK_RP.FilterDescendantsInstances = exclusions
+    local hit = IS_Workspace:Raycast(origin, dir * dist, GK_RP)
+    if GKHitBlocks(hit) then
+        local stop = math.max(0, hit.Distance - IS_Tune.TargetStandoff)
+        return origin + dir * stop
+    end
+    return target
 end
 
 local function GKTrajectory(state)
@@ -1038,6 +1338,41 @@ local function GKNoteReplan()
     GKS.nextPlanAt = 0
 end
 
+local function GKOwnCrossing(state, world, context, timestamp)
+    local goal = context.goal.Position
+    local forward, right = context.forward, context.right
+    local maxTime = math.min(GKM.Prediction.Constants.GoalCrossingMaximumPredictionSeconds, GKCfg.ownCrossingHorizon)
+    local width = GKGoalHalfWidth(context) + GKCfg.approachMargin
+    local scratch = {}
+    local previous = state.Position
+    local previousDepth = (previous - goal):Dot(forward)
+    local t = 0
+    while t < maxTime - GKCfg.tinyTime do
+        local nextTime = math.min(maxTime, t + GKCfg.ownCrossingStep)
+        if nextTime <= t then break end
+        local ok, nxt = pcall(GKM.Physics.GetStateAtTime, state, timestamp + nextTime, world, scratch)
+        if not ok or type(nxt) ~= "table" or not GKVec(nxt.Position) then break end
+        local point = nxt.Position
+        local depth = (point - goal):Dot(forward)
+        if previousDepth > 0 and depth <= 0 then
+            local span = previousDepth - depth
+            local alpha = span > GKCfg.tiny and previousDepth / span or 0
+            local crossing = previous:Lerp(point, alpha)
+            local lateral = (crossing - goal):Dot(right)
+            local height = crossing.Y - goal.Y
+            if math.abs(lateral) <= width and height <= GKCfg.ownCrossingHeight then
+                return crossing, timestamp + nextTime - (nextTime - t) * (1 - alpha)
+            end
+            return nil
+        end
+        if nxt.Mode == "Resting" then break end
+        previous = point
+        previousDepth = depth
+        t = nextTime
+    end
+    return nil
+end
+
 local function GKSnapshot(char, root, hum)
     local readClock = os.clock()
     local okOwner, owner = pcall(GKM.Renderer.GetOwnedUserId)
@@ -1045,10 +1380,13 @@ local function GKSnapshot(char, root, hum)
     local okState, state, world = pcall(GKM.Renderer.GetAuthoritativeMovementState)
     if not okState or not state or not world then return nil end
     if not GKVec(state.Position) or not GKVec(state.Velocity) then return nil end
-    if state.VolleyUserId then return nil end
     local sourceTrajectory = GKTrajectory(state)
     local context = GKContext(root, state)
     if not context then return nil end
+    if state.VolleyUserId then
+        local depth = (state.Position - context.goal.Position):Dot(context.forward)
+        if depth > GKCfg.volleyAllowDepth then return nil end
+    end
     local okClock, timestamp = pcall(GKM.Clock.GetSmoothedServerTime)
     if not okClock or not GKNum(timestamp) then return nil end
     if GKNum(state.UpdatedAt) then
@@ -1075,6 +1413,34 @@ local function GKSnapshot(char, root, hum)
         end
     end
     if position ~= nil and (not GKVec(position) or not GKNum(crossingTime)) then return nil end
+
+    local ballDepth = (current.Position - context.goal.Position):Dot(context.forward)
+    if ballDepth > 0 and ballDepth <= GKCfg.ownCrossingPreferDepth then
+        local ownPosition, ownTime = GKOwnCrossing(current, world, context, timestamp)
+        if ownPosition then
+            local ownEta = ownTime - timestamp
+            local gameEta = (position and GKNum(crossingTime)) and (crossingTime - timestamp) or nil
+            if not position
+                or (gameEta and ownEta <= GKCfg.diveWindow and ownEta < gameEta - GKCfg.ownCrossingLead) then
+                position, crossingTime = ownPosition, ownTime
+            end
+        end
+    end
+
+    if position == nil then
+        local depth = (current.Position - context.goal.Position):Dot(context.forward)
+        local approach = current.Velocity:Dot(context.forward)
+        if depth > GKCfg.half and depth <= GKCfg.approachMaxDepth and approach < -GKCfg.approachSpeed then
+            local eta = depth / -approach
+            local lateral = (current.Position - context.goal.Position):Dot(context.right)
+                + (current.Velocity - context.forward * approach):Dot(context.right) * eta
+            local width = GKGoalHalfWidth(context) + GKCfg.approachMargin
+            if eta <= GKCfg.diveWindow and math.abs(lateral) <= width then
+                position = current.Position + GKFlat(current.Velocity) * eta
+                crossingTime = timestamp + eta
+            end
+        end
+    end
 
     local okFloor, floorY = pcall(GKM.Grounding.GetStandingY, hum, root)
     if not okFloor or not GKNum(floorY) then floorY = root.Position.Y end
@@ -1423,9 +1789,7 @@ local function GKEvaluateDive(f, kind, delay, name, points, prepared, allowAssis
         base.score = GKCost(base, hit)
         best = base
     end
-    if allowAssist == false then
-        return best
-    end
+    if allowAssist == false then return best end
     local assist = GKPrepareAssist(f, base)
     if assist then
         local corrected = table.clone(base)
@@ -1458,12 +1822,8 @@ local function GKPlan(f)
     local urgent = GKNum(f.eta) and f.eta <= GKCfg.urgentWindow
     local budget = math.max(GKCfg.planBudgetFloor, f.eta * GKCfg.planBudgetFraction)
     local allowAssist = not (urgent and GKCfg.urgentSkipAssist)
-    local delayedCap = urgent
-        and math.min(GKCfg.delayedCap, GKCfg.urgentDelayedCap)
-        or GKCfg.delayedCap
-    local function spent()
-        return os.clock() - began
-    end
+    local delayedCap = urgent and math.min(GKCfg.delayedCap, GKCfg.urgentDelayedCap) or GKCfg.delayedCap
+    local function spent() return os.clock() - began end
 
     local horizon = math.min(GKCfg.diveWindow, f.eta - GKCfg.goalBuffer)
     if horizon <= GKCfg.tiny then return nil end
@@ -1499,9 +1859,7 @@ local function GKPlan(f)
         return hold
     end
 
-    if GKS.jump and not GKCfg.jumpDive then
-        return nil
-    end
+    if GKS.jump and not GKCfg.jumpDive then return nil end
 
     local candidates = {}
     local jumpAvailable = GKCfg.highJumps and not GKS.jump and f.landed
@@ -1523,16 +1881,12 @@ local function GKPlan(f)
     for _, name in ipairs(directions) do
         local probe = GKMakeDive(f, "DIVE", 0, name)
         local raw = GKInspect(f, probe, points, false)
-        if raw then
-            rescue[#rescue + 1] = { name = name, miss = raw.miss }
-        end
+        if raw then rescue[#rescue + 1] = { name = name, miss = raw.miss } end
         probe.rawContact = raw
         local plan = GKEvaluateDive(f, "DIVE", 0, name, points, probe, allowAssist)
         if plan then candidates[#candidates + 1] = plan end
     end
-    if #candidates > 0 then
-        return refine(GKChoose(candidates))
-    end
+    if #candidates > 0 then return refine(GKChoose(candidates)) end
 
     if GKCfg.assistRescue and not allowAssist and #rescue > 0 then
         table.sort(rescue, function(a, b) return a.miss < b.miss end)
@@ -1542,14 +1896,10 @@ local function GKPlan(f)
             local plan = GKEvaluateDive(f, "DIVE", 0, rescue[index].name, points, nil, true)
             if plan then candidates[#candidates + 1] = plan end
         end
-        if #candidates > 0 then
-            return GKChoose(candidates)
-        end
+        if #candidates > 0 then return GKChoose(candidates) end
     end
 
-    if spent() > budget then
-        return nil
-    end
+    if spent() > budget then return nil end
 
     local possible = {}
     local function consider(kind, delay, name)
@@ -1583,25 +1933,15 @@ local function GKPlan(f)
     for _, candidate in ipairs(possible) do
         if checked >= delayedCap or spent() > budget then break end
         checked += 1
-        local plan = GKEvaluateDive(f, candidate.kind, candidate.delay, candidate.name,
-            points, candidate, allowAssist)
+        local plan = GKEvaluateDive(f, candidate.kind, candidate.delay, candidate.name, points, candidate, allowAssist)
         if plan then candidates[#candidates + 1] = plan end
     end
 
-    if #candidates > 0 then
-        return refine(GKChoose(candidates))
-    end
+    if #candidates > 0 then return refine(GKChoose(candidates)) end
     return nil
 end
 
 local function GKConfirmHold(f)
-    GKS.allowPositioning = false
-    if GKS.moveOwned then
-        GKStopMove()
-        GKS.lastFrame = nil
-        GKS.nextPlanAt = 0
-        return false
-    end
     local fresh = GKSnapshot(f.character, f.root, f.humanoid)
     if not fresh or not fresh.eta or fresh.eta <= 0
         or fresh.flightKey ~= f.flightKey
@@ -1627,12 +1967,16 @@ local function GKConfirmHold(f)
     return true
 end
 
-local function GKRequestDive(f, plan)
+local function GKPathBlocked(from, delta, exclusions)
+    if delta.Magnitude <= GKCfg.divePathMin then return false end
+    return not GKPathFree(from, delta, exclusions)
+end
+
+local function GKRequestDive(f, plan, force)
     if plan.kind ~= "DIVE" or plan.delay ~= 0 then return false end
     if os.clock() - f.readClock > GKCfg.plannerSampleMaxAge then return false end
     if os.clock() < GKS.nextActionAt then return false end
-    local why = GKBlocked(f.character, f.root)
-    if why then return false end
+    if GKBlocked(f.character, f.root) then return false end
     if GKS.controller then return false end
     if GKS.jump then
         if GKS.jump.airborne then
@@ -1648,32 +1992,37 @@ local function GKRequestDive(f, plan)
         GKNoteReplan()
         return false
     end
-    if not fresh then return false end
-    if not fresh.eta then return false end
-    if fresh.flightKey ~= f.flightKey then return false end
-    if fresh.context.goal ~= f.context.goal then return false end
+    if not fresh or not fresh.eta then return false end
+    if fresh.flightKey ~= f.flightKey or fresh.context.goal ~= f.context.goal then return false end
 
     local commit = GKMakeDive(fresh, "DIVE", 0, plan.name)
     if plan.useAssist then commit.assist = GKPrepareAssist(fresh, commit) end
-    local horizon = math.min(GKM.Dive.Constants.HitboxCurveSeconds, fresh.eta - GKCfg.goalBuffer)
-    if horizon <= GKCfg.tiny then return false end
-    local flight = GKSampleFlight(fresh, horizon)
-    local hit = GKInspect(fresh, commit, flight, true)
-    if not hit and commit.assist then
-        commit.assist = nil
-        hit = GKInspect(fresh, commit, flight, true)
-    end
-    if not hit then return false end
 
-    local exclusions = { fresh.character }
-    local okBall, ball = pcall(GKM.Renderer.GetBall)
-    if okBall and ball then table.insert(exclusions, ball) end
-    GK_RP.FilterDescendantsInstances = exclusions
-    local targetCF = GKDiveRoot(fresh, commit, hit.time)
-    local travel = targetCF.Position - fresh.root.Position
-    if travel.Magnitude > GKCfg.divePathMin then
-        local rayHit = IS_Workspace:Raycast(fresh.root.Position, travel, GK_RP)
-        if rayHit then return false end
+    local hit
+    if not force then
+        local horizon = math.min(GKM.Dive.Constants.HitboxCurveSeconds, fresh.eta - GKCfg.goalBuffer)
+        if horizon <= GKCfg.tiny then return false end
+        local flight = GKSampleFlight(fresh, horizon)
+        hit = GKInspect(fresh, commit, flight, true)
+        if not hit and commit.assist then
+            commit.assist = nil
+            hit = GKInspect(fresh, commit, flight, true)
+        end
+        if not hit then return false end
+    end
+
+    local exclusions = GKExclusions(fresh.character)
+    local contactTime = hit and hit.time or GKCfg.diveContactFloor
+    local targetCF = GKDiveRoot(fresh, commit, contactTime)
+    if not force and fresh.eta > GKCfg.diveBypassEta
+        and GKFlat(fresh.state.Position - fresh.root.Position).Magnitude > GKCfg.diveBypassRange
+        and GKPathBlocked(fresh.root.Position, targetCF.Position - fresh.root.Position, exclusions) then
+        local side = GKDetourSide(fresh.root, fresh.context, exclusions)
+        if side then
+            GKS.pushSide = side
+            GKS.pushUntil = os.clock() + IS_Tune.ObstaclePush
+        end
+        return false
     end
 
     GKS.leaseId = GKS.leaseId + 1
@@ -1716,14 +2065,31 @@ local function GKRequestDive(f, plan)
     return true
 end
 
+local function GKEmergencyDive(f)
+    if not f.eta or f.eta > GKCfg.emergencyEta then return false end
+    local offset = GKFlat(f.state.Position - f.root.Position)
+    if offset.Magnitude > GKCfg.emergencyRange or offset.Magnitude <= GKCfg.tiny then return false end
+    local box = GKM.Hitboxes.AirReceive
+    if box and GKVec(box.Size) then
+        local height = f.state.Position.Y - f.root.Position.Y
+        if height > box.Size.Y + GKCfg.emergencyHeightMargin then return false end
+    end
+    local forward = offset:Dot(f.context.forward)
+    local side = offset:Dot(f.context.right)
+    local name
+    if math.abs(side) > math.abs(forward) then
+        name = side > 0 and "right" or "left"
+    else
+        name = forward > 0 and "forward" or "back"
+    end
+    return GKRequestDive(f, GKMakeDive(f, "DIVE", 0, name), true)
+end
+
 local function GKRequestJump(f, plan)
-    if not GKCfg.highJumps then return false end
-    if f.jumpSpeed <= 0 then return false end
+    if not GKCfg.highJumps or f.jumpSpeed <= 0 then return false end
     if plan.kind == "JUMP_DIVE" and not GKCfg.jumpDive then return false end
-    if GKS.jump or os.clock() < GKS.nextJumpAt then return false end
-    if not f.landed then return false end
-    local why = GKBlocked(f.character, f.root)
-    if why then return false end
+    if GKS.jump or os.clock() < GKS.nextJumpAt or not f.landed then return false end
+    if GKBlocked(f.character, f.root) then return false end
     if GKS.moveOwned then
         GKStopMove()
         GKS.nextPlanAt = 0
@@ -1749,8 +2115,7 @@ local function GKRequestJump(f, plan)
         end
         local horizon = math.min(GKCfg.diveWindow, fresh.eta - GKCfg.goalBuffer)
         if horizon <= GKCfg.tiny then return false end
-        local hit = GKInspect(fresh, recheck, GKSampleFlight(fresh, horizon), true)
-        if not hit then return false end
+        if not GKInspect(fresh, recheck, GKSampleFlight(fresh, horizon), true) then return false end
         f = fresh
         f.plannerAnchor = os.clock()
     end
@@ -1794,23 +2159,20 @@ end
 
 local function GKCarrier(root, context)
     local okOwner, owner = pcall(GKM.Renderer.GetOwnedUserId)
-    if not okOwner or not GKNum(owner) then return nil end
-    if owner == IS_LocalPlayer.UserId then return nil end
+    if not okOwner or not GKNum(owner) or owner == IS_LocalPlayer.UserId then return nil end
     local okActor, actor = pcall(GKM.Actors.GetByUserId, owner)
     if not okActor or not actor then return nil end
     local okChar, target = pcall(GKM.Actors.GetCharacter, actor)
     if not okChar or not target or not target.Parent then return nil end
     local hum = IS_Humanoid(target)
     local targetRoot = IS_Root(target)
-    if not hum or not targetRoot then return nil end
-    if hum.Health <= 0 then return nil end
+    if not hum or not targetRoot or hum.Health <= 0 then return nil end
     local okKeeper, keeper = pcall(GKM.Match.IsGoalkeeperCharacter, target)
     if okKeeper and keeper then return nil end
     if context.mode ~= "PRACTICE" then
         local okMine, mine = pcall(GKM.Teams.GetActorTeamName, IS_LocalPlayer)
         local okTheirs, theirs = pcall(GKM.Teams.GetActorTeamName, actor)
-        if not okMine or not okTheirs or mine == nil then return nil end
-        if mine == theirs then return nil end
+        if not okMine or not okTheirs or mine == nil or mine == theirs then return nil end
     end
     local okPos, position = pcall(GKM.Motion.GetPosition, target)
     local okVel, velocity = pcall(GKM.Motion.GetVelocity, target)
@@ -1818,8 +2180,7 @@ local function GKCarrier(root, context)
     if not okPos or not GKVec(position) then return nil end
     if not okVel or not GKVec(velocity) then velocity = Vector3.zero end
     if not okBall or not GKVec(ballPosition) then return nil end
-    local gap = (ballPosition - position).Magnitude
-    if gap > GKCfg.carrierBallGap then return nil end
+    if (ballPosition - position).Magnitude > GKCfg.carrierBallGap then return nil end
     local okLanded, landed = pcall(GKM.Controllers.IsLanded, target, hum)
     local okFloor, floorY = pcall(GKM.Grounding.GetStandingY, hum, targetRoot)
     if not okFloor or not GKNum(floorY) then floorY = targetRoot.Position.Y end
@@ -1827,25 +2188,20 @@ local function GKCarrier(root, context)
         owner = owner, target = target, root = targetRoot, humanoid = hum,
         position = position, velocity = velocity, ball = ballPosition,
         landed = okLanded and landed == true,
-        floorY = floorY,
-        halfWidth = GKGoalHalfWidth(context),
+        floorY = floorY, halfWidth = GKGoalHalfWidth(context),
     }
 end
 
 local function GKCarrierBallAt(carrier, t)
     local linear = carrier.ball + carrier.velocity * t
     local y = linear.Y - GKCfg.half * IS_Workspace.Gravity * t * t
-    if GKNum(carrier.floorY) and y < carrier.floorY then
-        y = carrier.floorY
-    end
+    if GKNum(carrier.floorY) and y < carrier.floorY then y = carrier.floorY end
     return Vector3.new(linear.X, y, linear.Z)
 end
 
 local function GKCoverTarget(context, carrier, root)
     local lead = GKFlat(carrier.velocity) * GKCfg.coverLead
-    if lead.Magnitude > GKCfg.coverLeadCap then
-        lead = lead.Unit * GKCfg.coverLeadCap
-    end
+    if lead.Magnitude > GKCfg.coverLeadCap then lead = lead.Unit * GKCfg.coverLeadCap end
     local aimBall = carrier.ball + lead
     local offset = aimBall - context.goal.Position
     local depthAhead = offset:Dot(context.forward)
@@ -1855,8 +2211,8 @@ local function GKCoverTarget(context, carrier, root)
     local wideness = math.clamp(math.abs(lateral) / math.max(width, 1), 0, 1)
     local lean = math.clamp((wideness - GKCfg.wideThreshold) / math.max(GKCfg.wideRamp, 0.01), 0, 1) * GKCfg.wideLean
     local keeperGap = GKFlat(aimBall - root.Position).Magnitude
-    if depthAhead <= GKCfg.coverMinGap then return nil end
-    if depthAhead > GKCfg.coverRange then return nil end
+    local safe = GKBarricadeDepth(context)
+    if depthAhead <= GKCfg.coverMinGap or depthAhead > GKCfg.coverRange then return nil end
     if math.abs(lateral) > width + GKCfg.coverWideMargin then return nil end
     if keeperGap <= GKCfg.pressRange then
         local idle = GKFlat(carrier.velocity).Magnitude < GKCfg.idleSpeed
@@ -1865,6 +2221,7 @@ local function GKCoverTarget(context, carrier, root)
         local rel = press - context.goal.Position
         local limit = math.max(GKCfg.half, width - GKCfg.pressSideInset)
         local d = math.clamp(rel:Dot(context.forward), 1, GKCfg.pressDepthCap)
+        d = math.max(d, math.min(safe, d + GKCfg.safeDepthPushCap))
         local s = math.clamp(rel:Dot(context.right), -limit, limit)
         GKS.coverPressing = true
         return context.goal.Position + context.forward * d + context.right * s
@@ -1882,6 +2239,7 @@ local function GKCoverTarget(context, carrier, root)
     if lean > 0 then
         stand = math.max(GKCfg.half, stand + (GKCfg.wideDepthCap - stand) * lean)
     end
+    stand = math.max(stand, math.min(safe, stand + GKCfg.safeDepthPushCap))
     if stand <= 1 then return nil end
     local toLeft = Vector3.new(-width - lateral, 0, -depthAhead)
     local toRight = Vector3.new(width - lateral, 0, -depthAhead)
@@ -1917,21 +2275,30 @@ local function GKPosition(f, dt)
         GKStopMove()
         return
     end
-    if not f.gapHold and os.clock() - f.readClock >= GKCfg.frameAge then
+    local frameAge = os.clock() - f.readClock
+    if not f.gapHold and frameAge >= GKCfg.stateGapGrace then
         GKStopMove()
         return
     end
-    local why = GKBlocked(f.character, f.root)
-    if why then return end
+    if not f.gapHold and frameAge >= GKCfg.frameAge then return end
+    if GKBlocked(f.character, f.root) then return end
     local okLanded, landed = pcall(GKM.Controllers.IsLanded, f.character, f.humanoid)
     if not okLanded or not landed then return end
 
     local context = f.context
+    local exclusions = GKExclusions(f.character)
+
     local goal = context.goal.Position
     local halfWidth = math.max(GKCfg.half, GKGoalHalfWidth(context) - GKCfg.halfWidthInset)
     local remaining = f.eta and (f.eta - math.max(0, os.clock() - f.readClock)) or nil
     local threat = remaining ~= nil and remaining > 0 and f.goalPosition ~= nil
     local coverage = f.coverTarget ~= nil
+    local urgent = threat and remaining <= GKCfg.lateRemaining
+
+    local safe = 0
+    if not urgent then
+        safe = GKBarricadeDepth(context)
+    end
 
     if coverage and not GKCfg.preShotCover then
         GKStopMove()
@@ -1942,8 +2309,15 @@ local function GKPosition(f, dt)
         return
     end
 
+    local keeperDepth = (f.root.Position - goal):Dot(context.forward)
+    local escaping = safe > 0 and keeperDepth < safe - 0.4
+
     local target, key
-    if coverage then
+    if escaping then
+        local lateral = math.clamp((f.root.Position - goal):Dot(context.right), -halfWidth, halfWidth)
+        target = goal + context.forward * safe + context.right * lateral
+        key = "ESCAPE:" .. tostring(context.goal)
+    elseif coverage then
         target = f.coverTarget
         key = "COVER:" .. tostring(context.goal) .. ":" .. tostring(f.coverOwner)
     else
@@ -1952,26 +2326,34 @@ local function GKPosition(f, dt)
         if threat then
             local crossing = (f.goalPosition - goal):Dot(context.right)
             local current = (f.root.Position - goal):Dot(context.right)
-            lateral = math.clamp(crossing,
-                current - GKCfg.lateralStep,
-                current + GKCfg.lateralStep)
+            lateral = math.clamp(crossing, current - GKCfg.lateralStep, current + GKCfg.lateralStep)
             if f.state.Position.Y - f.root.Position.Y > GKCfg.highBallHeight then
                 depth = math.max(GKCfg.highBallDepthMin, depth - GKCfg.highBallDepthDrop)
             end
         else
             local ballOffset = f.state.Position - goal
-            lateral = ballOffset:Dot(context.right) * depth
-                / math.max(depth, ballOffset:Dot(context.forward))
+            local ballDepth = ballOffset:Dot(context.forward)
+            if ballDepth > 0 then
+                depth = math.clamp(GKCfg.closeDepthFloor + ballDepth * GKCfg.closeDepthScale,
+                    GKCfg.closeDepthFloor, GKCfg.homeDepth)
+            end
+            lateral = ballOffset:Dot(context.right) * depth / math.max(depth, ballDepth)
+        end
+        if safe > 0 then
+            depth = math.max(depth, math.min(safe, depth + GKCfg.safeDepthPushCap))
         end
         lateral = math.clamp(lateral, -halfWidth, halfWidth)
         target = goal + context.forward * depth + context.right * lateral
         key = "SHOT:" .. tostring(context.goal) .. ":" .. f.flightKey
     end
 
+    if not urgent and not escaping then
+        target = GKClampTarget(f.root, target, exclusions)
+    end
+
     if GKS.posKey ~= key then
         GKS.posKey = key
         GKS.posTarget = target
-        GKS.posActive = false
     elseif GKFlat(target - GKS.posTarget).Magnitude > GKCfg.targetDeadzone then
         local response = coverage and GKCfg.coverTargetResponse or GKCfg.targetResponse
         local alpha = threat and remaining < GKCfg.urgentAlphaRemaining and 1
@@ -1981,86 +2363,74 @@ local function GKPosition(f, dt)
 
     local errorVector = GKFlat(GKS.posTarget - f.root.Position)
     local distance = errorVector.Magnitude
-    local stop = coverage and GKCfg.coverStop
-        or (threat and GKCfg.threatStop or GKCfg.homeStop)
-    local start = coverage and GKCfg.coverStart
-        or (threat and GKCfg.threatStart or GKCfg.homeStart)
-    start = math.max(start, stop + GKCfg.startBuffer)
-    local settle = coverage and (stop + math.min(GKCfg.settleCap, (start - stop) * GKCfg.settleFraction)) or stop
-
-    if GKS.posActive then
-        if distance <= settle then
-            GKStopMove()
-            return
-        end
-    elseif distance < start then
+    local deadzone = coverage and GKCfg.coverDeadzone
+        or (threat and GKCfg.threatDeadzone or GKCfg.moveDeadzone)
+    if distance <= deadzone then
         if GKS.moveOwned then GKStopMove() end
+        GKS.posActive = false
+        GKS.lastPosFrame = f
         return
-    else
-        GKS.posActive = true
     end
+    GKS.posActive = true
 
     local depthError = errorVector:Dot(context.forward)
     local sideError = errorVector:Dot(context.right)
 
     local vector = errorVector
     local recovering = false
-    if not threat and depthError < -GKCfg.recoverDepth then
-        vector = context.forward * depthError
+    if not escaping and not threat and depthError < -GKCfg.recoverDepth then
+        vector = context.forward * depthError + context.right * sideError * GKCfg.recoverSideScale
         recovering = true
-    elseif coverage then
-        if GKCfg.sideFirst and not GKS.coverPressing
-            and math.abs(sideError) > GKCfg.sideFirstThreshold then
-            vector = context.right * sideError + context.forward * depthError * GKCfg.coverageDepthSideScale
-        end
-    elseif not threat or remaining > GKCfg.lateRemaining then
-        if math.abs(depthError) > GKCfg.depthFirstThreshold then
-            vector = context.forward * depthError + context.right * sideError * GKCfg.depthFirstSideScale
-        elseif math.abs(sideError) > stop then
-            vector = context.right * sideError
-        else
-            vector = context.forward * depthError
-        end
-    elseif remaining > GKCfg.midRemaining then
-        vector = context.forward * depthError * GKCfg.midDepthScale + context.right * sideError
+    elseif threat and remaining and remaining <= GKCfg.lateRemaining then
+        vector = context.right * sideError + context.forward * depthError * GKCfg.lateDepthScale
     end
-
     if vector.Magnitude < GKCfg.vectorMinMagnitude then
-        GKStopMove()
-        return
+        vector = errorVector
     end
 
-    local divisor = recovering and GKCfg.recoverDivisor or GKCfg.approachDivisor
-    local desired = vector.Unit * math.clamp((distance - stop) / divisor, 0, 1)
-    if GKS.moveOwned and GKS.moveOwned.Magnitude > GKCfg.moveMinMagnitude then
-        local old = GKS.moveOwned
-        if old:Dot(desired) < 0 then old = Vector3.zero end
-        desired = old:Lerp(desired, 1 - math.exp(-math.clamp(dt, 0, GKCfg.dtClamp) / GKCfg.moveResponse))
+    local ramp = escaping and GKCfg.escapeRamp or (recovering and GKCfg.recoverRamp or GKCfg.moveRamp)
+    local speedFactor = math.clamp((distance - deadzone) / ramp, 0, 1)
+    speedFactor = GKCfg.minMoveFactor + (1 - GKCfg.minMoveFactor) * speedFactor
+    if distance < GKCfg.softStopDistance then
+        speedFactor = speedFactor * (distance / GKCfg.softStopDistance)
     end
-    if desired.Magnitude < GKCfg.desiredMinMagnitude then
-        GKStopMove()
-        return
+    speedFactor = math.clamp(speedFactor * (1 + math.sin(os.clock() * GKCfg.gaitRate) * GKCfg.gaitAmount), 0, 1)
+
+    local direction = vector.Unit
+    local previous = GKS.moveOwned
+    if previous and previous.Magnitude > GKCfg.moveMinMagnitude then
+        local oldDirection = previous.Unit
+        if oldDirection:Dot(direction) >= GKCfg.turnResetDot then
+            local alpha = 1 - math.exp(-math.clamp(dt, 0, GKCfg.dtClamp) / GKCfg.moveResponse)
+            local turned = oldDirection:Lerp(direction, alpha)
+            if turned.Magnitude > GKCfg.tiny then direction = turned.Unit end
+        end
     end
 
-    if coverage then
-        local exclusions = { f.character }
-        local okBall, ball = pcall(GKM.Renderer.GetBall)
-        if okBall and ball then table.insert(exclusions, ball) end
-        GK_RP.FilterDescendantsInstances = exclusions
-        local probe = desired.Unit * math.min(distance, GKCfg.coverProbeDistance)
-        local shoulder = context.right * math.max(GKCfg.shoulderMin, f.root.Size.X * GKCfg.pathShoulderScale)
-        for _, shift in ipairs({ Vector3.zero, shoulder, -shoulder }) do
-            local hit = IS_Workspace:Raycast(f.root.Position + shift, probe, GK_RP)
-            if hit then
-                GKStopMove()
-                GKS.allowPositioning = false
-                return
+    if not urgent and not escaping then
+        local probeLength = math.min(distance, GKCfg.coverProbeDistance)
+        local probeOrigin = f.root.Position
+        local blocked = not GKPathFree(probeOrigin, direction * probeLength, exclusions)
+        if blocked then
+            local now = os.clock()
+            local detour = GKS.detourSide
+            if not detour or now >= GKS.detourUntil
+                or not GKPathFree(probeOrigin, GKFlat(detour) * probeLength, exclusions) then
+                detour = GKDetourSide(f.root, context, exclusions)
+                GKS.detourSide = detour
+                GKS.detourUntil = now + GKCfg.detourHold
             end
+            if detour then
+                local blended = direction * GKCfg.avoidKeep + detour * GKCfg.avoidBlend
+                if blended.Magnitude > GKCfg.tiny then direction = blended.Unit end
+            end
+        else
+            GKS.detourSide = nil
         end
     end
 
     GKS.lastPosFrame = f
-    GKWriteMove(f.character, desired)
+    GKWriteMove(f.character, direction * speedFactor)
 end
 
 local function GKRushContact(carrier, plan, rootCF)
@@ -2071,42 +2441,33 @@ local function GKRushContact(carrier, plan, rootCF)
     local fake = { floorY = rootCF.Position.Y, radius = GKM.Physics.BallRadius }
     local box = GKM.Hitboxes.AirReceive
     local floorTime = carrier.close and 0 or GKCfg.diveContactFloor
-    local bestSeen = nil
     while time < horizon - GKCfg.tiny do
         time = math.min(horizon, time + GKCfg.rushSampleStep)
         local ballNow = GKCarrierBallAt(carrier, time)
         local rootNow = GKDiveRoot(fake, plan, time)
-        local okHit, hit = pcall(GKM.Contacts.FindDiveSaveContact, IS_LocalPlayer,
-            previousBall, ballNow, {
-                StartRootCFrame = previousRoot,
-                EndRootCFrame = rootNow,
-                BallRadius = GKM.Physics.BallRadius,
-            })
-        local okCore, coreAlpha = pcall(GKM.Hitboxes.GetSegmentEnterAlpha,
-            { CFrame = rootNow }, box,
+        local okHit, hit = pcall(GKM.Contacts.FindDiveSaveContact, IS_LocalPlayer, previousBall, ballNow, {
+            StartRootCFrame = previousRoot,
+            EndRootCFrame = rootNow,
+            BallRadius = GKM.Physics.BallRadius,
+        })
+        local okCore, coreAlpha = pcall(GKM.Hitboxes.GetSegmentEnterAlpha, { CFrame = rootNow }, box,
             previousBall + rootNow.Position - previousRoot.Position, ballNow)
         if okHit and type(hit) == "table" and GKNum(hit.Alpha) and okCore and GKNum(coreAlpha) then
             local contact = previousTime + (time - previousTime) * math.max(hit.Alpha, coreAlpha)
-            bestSeen = bestSeen and math.min(bestSeen, contact) or contact
-            if contact >= floorTime then
-                return contact, bestSeen
-            end
+            if contact >= floorTime then return contact end
         end
         previousBall, previousRoot, previousTime = ballNow, rootNow, time
     end
-    return nil, bestSeen
+    return nil
 end
 
 local function GKRushPathClear(carrier, plan, context, char)
     local exclusions = { char, carrier.target }
     local okBall, ball = pcall(GKM.Renderer.GetBall)
     if okBall and ball then table.insert(exclusions, ball) end
-    GK_RP.FilterDescendantsInstances = exclusions
-    local side = Vector3.new(-plan.direction.Z, 0, plan.direction.X)
-    local shoulder = side * math.max(GKCfg.shoulderMin, carrier.myRoot.Size.X * GKCfg.pathShoulderScale)
     local fake = { floorY = carrier.myRoot.Position.Y, radius = GKM.Physics.BallRadius }
     local previous = carrier.myRoot.Position
-    local duration = GKM.Dive.Constants.DurationSeconds
+    local duration = math.min(GKM.Dive.Constants.DurationSeconds, GKCfg.rushPathHorizon)
     local time = 0
     while time < duration - GKCfg.tiny do
         time = math.min(duration, time + GKCfg.pathSampleStep)
@@ -2117,9 +2478,7 @@ local function GKRushPathClear(carrier, plan, context, char)
         if math.abs(rel:Dot(context.right)) > carrier.halfWidth + GKCfg.pathSidePad then return false end
         local travel = position - previous
         if travel.Magnitude > GKCfg.pathTravelMin then
-            for _, shift in ipairs({ Vector3.zero, shoulder, -shoulder }) do
-                if IS_Workspace:Raycast(previous + shift, travel, GK_RP) then return false end
-            end
+            if not GKPathFree(previous, travel, exclusions) then return false end
         end
         previous = position
     end
@@ -2127,9 +2486,10 @@ local function GKRushPathClear(carrier, plan, context, char)
 end
 
 local function GKRushPlan(carrier, rootCF, context, cameraCF, char)
-    local toward = GKUnit(carrier.ball - rootCF.Position, context.forward)
-    local best
-    local bestSeen = nil
+    local aimPoint = carrier.ball + GKFlat(carrier.velocity) * GKCfg.rushLeadTime
+    local flatTo = GKFlat(aimPoint - rootCF.Position)
+    local toward = GKUnit(flatTo, context.forward)
+    local best, fallback, aligned
     local keeperDepth = (rootCF.Position - context.goal.Position):Dot(context.forward)
     local carrierDepth = (carrier.position - context.goal.Position):Dot(context.forward)
     local depthDelta = carrierDepth - keeperDepth
@@ -2146,7 +2506,13 @@ local function GKRushPlan(carrier, rootCF, context, cameraCF, char)
         if filter == "leftOnly" and side > GKCfg.filterSideMax then allowed = false end
         if filter == "rightOnly" and side < GKCfg.filterSideMin then allowed = false end
         if filter == "sides" and math.abs(side) < GKCfg.filterSidesMin then allowed = false end
+
         local alignment = direction:Dot(toward)
+        if allowed and flatTo.Magnitude > GKCfg.tiny then
+            local along = flatTo:Dot(direction)
+            local perp = (flatTo - direction * along).Magnitude
+            if perp > GKCfg.rushMaxLateral then allowed = false end
+        end
         if allowed and straight then
             if alignment < GKCfg.rushAlignMin then allowed = false end
             if depthDelta < -GKCfg.rushDepthGuard and forward > GKCfg.rushDepthAlign then allowed = false end
@@ -2157,40 +2523,52 @@ local function GKRushPlan(carrier, rootCF, context, cameraCF, char)
                 kind = "DIVE", name = name, token = token, choice = choice, direction = direction,
                 origin = rootCF, delay = 0, assist = nil,
             }
-            local contact, seen = GKRushContact(carrier, plan, rootCF)
-            if seen and (not bestSeen or seen < bestSeen) then bestSeen = seen end
+            local contact = GKRushContact(carrier, plan, rootCF)
+            local score
             if contact then
-                local score
                 if straight then
-                    score = (1 - alignment) * GKCfg.rushAlignWeight
-                        + contact * GKCfg.rushContactWeight
+                    score = (1 - alignment) * GKCfg.rushAlignWeight + contact * GKCfg.rushContactWeight
                 else
                     score = contact + GKCfg.rushScoreAlignPenalty * (1 - alignment)
                 end
-                if (not best or score < best.score) and GKRushPathClear(carrier, plan, context, char) then
-                    plan.contact = contact
-                    plan.score = score
-                    best = plan
+            else
+                score = (1 - alignment) * GKCfg.rushAlignWeight + 0.6
+            end
+            plan.contact = contact
+            plan.score = score
+            if not aligned or alignment > aligned.align then
+                aligned = { plan = plan, align = alignment }
+            end
+            if GKRushPathClear(carrier, plan, context, char) then
+                if contact then
+                    if not best or score < best.score then best = plan end
+                elseif not fallback or score < fallback.score then
+                    fallback = plan
                 end
             end
         end
     end
-    return best, bestSeen
+    return best or fallback, aligned
 end
 
 local function GKTryRush(char, root, hum)
-    if not GKCfg.closeRush then return false end
-    if GKS.jump or GKS.controller then return false end
+    if not GKCfg.closeRush or GKS.jump or GKS.controller then return false end
     if os.clock() < GKS.rushScan then return false end
     GKS.rushScan = os.clock() + GKCfg.rushScan
     if os.clock() - GKS.rushSeen > GKCfg.rushSeenTimeout then GKS.rushKey = nil end
-    if os.clock() < GKS.nextActionAt then return false end
-    if os.clock() < GKS.manualMoveUntil then return false end
-    if GKInputActive() then return false end
-    local why = GKBlocked(char, root)
-    if why then return false end
-    local okRole, isKeeper = pcall(GKM.Role.IsGoalkeeper)
-    if not okRole or not isKeeper then return false end
+    if os.clock() < GKS.nextActionAt or os.clock() < GKS.manualMoveUntil or GKInputActive() then return false end
+    if GKBlocked(char, root) then return false end
+
+    local isKeeper = false
+    local okKeeper, keeperFlag = pcall(GKM.Match.IsGoalkeeperCharacter, char)
+    if okKeeper and keeperFlag == true then
+        isKeeper = true
+    elseif GKM.Role and type(GKM.Role.IsGoalkeeper) == "function" then
+        local okRole, roleFlag = pcall(GKM.Role.IsGoalkeeper)
+        isKeeper = okRole and roleFlag == true
+    end
+    if not isKeeper then return false end
+
     local okLanded, landed = pcall(GKM.Controllers.IsLanded, char, hum)
     if not okLanded or not landed then return false end
 
@@ -2200,8 +2578,7 @@ local function GKTryRush(char, root, hum)
     if not carrier then return false end
     carrier.myRoot = root
     if not GKCfg.airCarrier then
-        if not carrier.landed then return false end
-        if math.abs(carrier.velocity.Y) > GKCfg.carrierVerticalSpeed then return false end
+        if not carrier.landed or math.abs(carrier.velocity.Y) > GKCfg.carrierVerticalSpeed then return false end
     end
 
     local offset = GKFlat(carrier.position - root.Position)
@@ -2242,7 +2619,17 @@ local function GKTryRush(char, root, hum)
 
     local cam = IS_Workspace.CurrentCamera
     local cameraCF = cam and cam.CFrame or root.CFrame
-    local plan = GKRushPlan(carrier, root.CFrame, context, cameraCF, char)
+    local plan, aligned = GKRushPlan(carrier, root.CFrame, context, cameraCF, char)
+
+    if not plan and close and aligned then
+        local exclusions = GKExclusions(char)
+        local probeLength = math.min(distance, GKCfg.rushProbeDistance)
+        local probe = aligned.plan.direction * probeLength
+        if probe.Magnitude > GKCfg.tiny
+            and GKPathFree(root.Position + Vector3.new(0, 1, 0), probe, exclusions) then
+            plan = aligned.plan
+        end
+    end
     if not plan then return false end
 
     local current = GKCarrier(root, context)
@@ -2343,14 +2730,59 @@ local function GKConnectObservers()
 end
 
 local function GKReapplyMove()
-    if not IS_Running or not GK.Enabled or not GK.Loaded then return end
-    if not GKCfg.reapplyMove then return end
+    if not IS_Running or not GK.Enabled or not GK.Loaded or not GKCfg.reapplyMove then return end
     local owned, char = GKS.moveOwned, GKS.moveChar
     if not owned or owned.Magnitude <= GKCfg.reapplyMinMagnitude then return end
     if not char or not char.Parent then return end
     if GKS.controller or GKS.jump then return end
     if GKCfg.manualFirst and GKInputActive() then return end
+    local root = IS_Root(char)
+    if root then
+        local okDive, diving = pcall(GKM.Dive.IsDiveConstraintActive, root)
+        if okDive and diving then
+            GKS.moveOwned, GKS.moveChar = nil, nil
+            return
+        end
+    end
     pcall(GKM.Controllers.SetMoveCommand, char, owned)
+end
+
+local function GKUnstick(char, root, context)
+    local now = os.clock()
+    if not GKS.posActive or not GKS.moveOwned or GKS.moveOwned.Magnitude < GKCfg.unstickMinMove then
+        GKS.stuckPos = nil
+        return
+    end
+    if not GKS.stuckPos then
+        GKS.stuckPos = root.Position
+        GKS.stuckAt = now
+        return
+    end
+    if now - GKS.stuckAt < IS_Tune.StuckSample then return end
+    local moved = GKFlat(root.Position - GKS.stuckPos).Magnitude
+    GKS.stuckPos = root.Position
+    GKS.stuckAt = now
+    if moved >= IS_Tune.StuckMove then return end
+    local exclusions = GKExclusions(char)
+    local right, forward = context.right, context.forward
+    local candidates = {
+        right, -right, forward,
+        GKUnit(forward + right, forward),
+        GKUnit(forward - right, forward),
+        -forward,
+        GKUnit(-forward + right, -forward),
+        GKUnit(-forward - right, -forward),
+    }
+    local origin = root.Position + Vector3.new(0, 1, 0)
+    for _, side in ipairs(candidates) do
+        if GKPathFree(origin, side * IS_Tune.StuckProbe, exclusions) then
+            GKS.pushSide = side
+            GKS.pushUntil = now + IS_Tune.StuckPush
+            GKS.posKey = nil
+            GKS.posActive = false
+            return
+        end
+    end
 end
 
 local function GKTick(dt)
@@ -2379,8 +2811,7 @@ local function GKTick(dt)
         GKS.allowPositioning = false
         return
     end
-    local why = GKBlocked(char, root)
-    if why then
+    if GKBlocked(char, root) then
         GKS.allowPositioning = false
         return
     end
@@ -2400,21 +2831,31 @@ local function GKTick(dt)
 
     if okOwner and owner ~= nil then
         GKS.lastFrame = nil
+
         local okRush, rushed = pcall(GKTryRush, char, root, hum)
         if not okRush then
             GKCfg.closeRush = false
             GKS.rushKey = nil
         elseif rushed then
             GKS.coverFrame = nil
+            GKS.pushSide = nil
+            GKS.pushUntil = 0
             return
         end
+
+        if GKS.pushSide and os.clock() < GKS.pushUntil then
+            GKWriteMove(char, GKS.pushSide)
+            return
+        end
+        GKS.pushSide = nil
+
         if owner == IS_LocalPlayer.UserId then
             GKS.allowPositioning = false
             GKStopMove()
             return
         end
-        if GKCfg.preShotCover and GKCfg.positionAssist and context
-            and not GKS.jump and not GKS.controller then
+
+        if GKCfg.positionAssist and GKCfg.preShotCover and context and not GKS.jump and not GKS.controller then
             local now = os.clock()
             local frame = GKS.coverFrame
             if not frame or now >= GKS.coverNext
@@ -2435,7 +2876,10 @@ local function GKTick(dt)
             if frame and frame.root == root and os.clock() - frame.readClock < GKCfg.frameAge then
                 GKS.allowPositioning = true
                 GKPosition(frame, dt)
-                if GKS.allowPositioning then return end
+                if GKS.allowPositioning then
+                    GKUnstick(char, root, context)
+                    return
+                end
             end
         end
         GKS.allowPositioning = false
@@ -2445,6 +2889,13 @@ local function GKTick(dt)
 
     GKS.coverFrame = nil
     GKS.rushKey = nil
+
+    if GKS.pushSide and os.clock() < GKS.pushUntil then
+        GKWriteMove(char, GKS.pushSide)
+        return
+    end
+    GKS.pushSide = nil
+
     if os.clock() < GKS.nextPlanAt then
         if GKS.allowPositioning and GKS.lastFrame then GKPosition(GKS.lastFrame, dt) end
         return
@@ -2472,38 +2923,36 @@ local function GKTick(dt)
     end
     GKS.lastFrame = f
     f.plannerAnchor = os.clock()
+
     if not f.eta or f.eta <= GKCfg.goalBuffer then
+        if f.eta and GKEmergencyDive(f) then return end
         GKS.allowPositioning = true
         GKPosition(f, dt)
         GKS.nextPlanAt = GKPlannerDeadline(f, nil)
+        if context then GKUnstick(char, root, context) end
         return
     end
     if f.eta > GKCfg.diveWindow then
         GKS.allowPositioning = true
         GKPosition(f, dt)
         GKS.nextPlanAt = GKPlannerDeadline(f, nil)
+        if context then GKUnstick(char, root, context) end
+        return
+    end
+
+    local plan = GKPlan(f)
+    GKS.nextPlanAt = GKPlannerDeadline(f, plan)
+    if not plan or plan.kind == "HOLD" or os.clock() < GKS.nextActionAt then
+        if not plan and GKEmergencyDive(f) then return end
+        GKS.allowPositioning = true
+        GKPosition(f, dt)
+        if plan then GKConfirmHold(f) end
         return
     end
 
     GKS.allowPositioning = false
     if GKS.moveOwned then GKStopMove() end
 
-    local plan = GKPlan(f)
-    GKS.nextPlanAt = GKPlannerDeadline(f, plan)
-    if not plan then
-        GKS.allowPositioning = true
-        GKPosition(f, dt)
-        return
-    end
-    if plan.kind == "HOLD" then
-        GKConfirmHold(f)
-        return
-    end
-    if os.clock() < GKS.nextActionAt then
-        GKS.allowPositioning = true
-        GKPosition(f, dt)
-        return
-    end
     if plan.kind == "JUMP" or plan.kind == "JUMP_DIVE" then
         GKRequestJump(f, plan)
     elseif plan.delay > 0 then
@@ -2511,7 +2960,7 @@ local function GKTick(dt)
         GKS.allowPositioning = true
         GKPosition(f, dt)
     else
-        GKRequestDive(f, plan)
+        GKRequestDive(f, plan, false)
     end
 end
 
@@ -2564,9 +3013,7 @@ local function IS_ServerHop()
             if type(server) == "table" and type(server.id) == "string" and server.id ~= jobId then
                 local playing = tonumber(server.playing) or 0
                 local capacity = tonumber(server.maxPlayers) or math.huge
-                if playing < capacity then
-                    options[#options + 1] = server.id
-                end
+                if playing < capacity then options[#options + 1] = server.id end
             end
         end
         if #options > 0 then
@@ -2593,6 +3040,8 @@ local function IS_Unload()
     IS_Config.CurveAssist = false
     IS_Roll.active = false
     IS_Shared.CurveResolve = nil
+    IS_UninstallCurveHook()
+    IS_StaminaFallback.on = false
     GK.Enabled = false
     if GK.Loaded then GKReleaseAll() end
     IS_ToggleInfStamina(false)
@@ -2600,6 +3049,7 @@ local function IS_Unload()
         pcall(function() connection:Disconnect() end)
     end
     IS_Connections = {}
+    IS_Shared.Bindings = {}
     for _, restore in ipairs(IS_Shared.Restores) do pcall(restore) end
     IS_Shared.Restores = {}
     IS_Env.IS_HubCleanup = nil
@@ -2610,7 +3060,7 @@ end
 
 IS_Shared.CurveResolve = IS_CurveTarget
 IS_LoadSlide()
-IS_InstallCurveHook()
+if IS_Config.CurveAssist then IS_InstallCurveHook() end
 if IS_Slide.ready then
     IS_ConnectAttackWatch()
     IS_ConnectDodgeSignal()
@@ -2641,6 +3091,12 @@ IS_Track(IS_RunService.RenderStepped:Connect(function()
     pcall(GKReapplyMove)
 end))
 
+if IS_RunService.PreSimulation then
+    IS_Track(IS_RunService.PreSimulation:Connect(function()
+        pcall(GKReapplyMove)
+    end))
+end
+
 IS_Track(IS_RunService.Heartbeat:Connect(function(dt)
     if not IS_Running then return end
     pcall(IS_CurveTick)
@@ -2659,7 +3115,7 @@ IS_Window = IS_Eazy:CreateWindow({
     LoadingTitle = "Illegal Soccer Hub",
     LoadingSubtitle = "Loading Illegal Soccer Hub...",
     LoadingDuration = 1.2,
-    Discord = { Enabled = false },
+    Discord = { Enabled = true, Invite = "2ksQSAnnW6" },
 })
 
 if type(IS_Window) ~= "table" or type(IS_Window.AddTab) ~= "function" then
@@ -2679,7 +3135,7 @@ local IS_Tabs = {
 IS_Tabs.Main:AddSection({ Title = "about" })
 IS_Tabs.Main:AddParagraph({
     Title = "Objective",
-    Content = "Shooting, curve, dribble, goalkeeper and stamina for Illegal Soccer, focused on quality of life without breaking the game experience.",
+    Content = "Shooting, Curve, dribble, goalkeeper and stamina for Illegal Soccer, focused on quality of life without breaking the game experience.",
 })
 IS_Tabs.Main:AddParagraph({
     Title = "Local & Security",
@@ -2708,8 +3164,8 @@ IS_Tabs.Main:AddButton({
     end,
 })
 
-IS_Tabs.Main:AddSection({ Title = "utility" })
-IS_Tabs.Main:AddToggle({
+IS_Tabs.Striker:AddSection({ Title = "player" })
+IS_Tabs.Striker:AddToggle({
     Title = "Infinite Stamina",
     Description = "Unlimited sprint stamina",
     Flag = "IS_InfStamina",
@@ -2726,13 +3182,13 @@ IS_Tabs.Striker:AddToggle({
     Callback = function(state)
         IS_Config.CurveAssist = state
         IS_Roll.active = false
-        if state and not IS_InstallCurveHook() then
-            IS_Config.CurveAssist = false
-            if IS_Shared.CurveHooked then
-                IS_Notify("Curved shots", "Rejoin once to refresh the curve hook.", "Error", 8)
-            else
+        if state then
+            if not IS_InstallCurveHook() then
+                IS_Config.CurveAssist = false
                 IS_Notify("Curved shots", "Not available in this game build.", "Error", 6)
             end
+        else
+            IS_UninstallCurveHook()
         end
     end,
 })
@@ -2791,21 +3247,51 @@ IS_Tabs.Striker:AddParagraph({
 IS_Tabs.Keeper:AddSection({ Title = "auto gk" })
 IS_Tabs.Keeper:AddToggle({
     Title = "Auto GK",
-    Description = "Plays goalkeeper for you: covers the angle, presses the shooter, jumps and dives for shots that would score. Only acts while you are the goalkeeper.",
+    Description = "Plays goalkeeper for you: rushes the carrier, covers the angle, jumps and dives for shots",
     Flag = "IS_AutoGK",
     Default = false,
     Callback = function(state) GKSetEnabled(state) end,
 })
 IS_Tabs.Keeper:AddToggle({
+    Title = "Rush Carrier",
+    Description = "Dives at the attacker whenever he is close, not only as a last resort",
+    Flag = "IS_GKRush",
+    Default = GKCfg.closeRush,
+    Callback = function(state) GKCfg.closeRush = state end,
+})
+IS_Tabs.Keeper:AddSlider({
+    Title = "Rush Range",
+    Description = "How far the keeper will commit a dive at the carrier",
+    Min = 6, Max = 24, Default = GKCfg.rushRange, Step = 1,
+    Flag = "IS_GKRushRange",
+    Callback = function(value)
+        GKCfg.rushRange = value
+        GKCfg.rushCloseRange = math.max(6, value - 5)
+    end,
+})
+IS_Tabs.Keeper:AddToggle({
+    Title = "Auto Position",
+    Description = "Moves the keeper to cover the angle and stay clear of barricades",
+    Flag = "IS_GKAutoPosition",
+    Default = GKCfg.positionAssist,
+    Callback = function(state)
+        GKCfg.positionAssist = state
+        GKCfg.preShotCover = state
+        if not state then
+            GKS.allowPositioning = false
+            GKS.coverFrame = nil
+            GKStopMove()
+        end
+    end,
+})
+IS_Tabs.Keeper:AddToggle({
     Title = "Manual movement first",
-    Description = "While you hold a movement key the script hands control back to you and never moves the keeper",
+    Description = "While you hold a movement key the script hands control back to you",
     Flag = "IS_GKManualFirst",
     Default = true,
     Callback = function(state)
         GKCfg.manualFirst = state
-        if state then
-            GKS.manualMoveUntil = os.clock() + GKCfg.manualGrace
-        end
+        if state then GKS.manualMoveUntil = os.clock() + GKCfg.manualGrace end
     end,
 })
 
@@ -2849,11 +3335,15 @@ IS_Window:BuildConfigSection(IS_Tabs.Settings)
 IS_Tabs.Credits:AddSection({ Title = "credits" })
 IS_Tabs.Credits:AddParagraph({
     Title = "Development",
-    Content = "Developer: AkiraDev\nGitHub: github.com/akiradv\nDiscord: discord.gg/9VE4PXFDSg\n\nUI Library: Eazy UI " .. tostring(IS_UIVersion) .. " by AkiraDev",
+    Content = "Developer: AkiraDev\nGitHub: github.com/akiradv\nDiscord: discord.gg/2ksQSAnnW6\n\nUI Library: Eazy UI " .. tostring(IS_UIVersion) .. " by AkiraDev",
 })
 
 IS_Env.IS_HubCleanup = IS_Unload
 IS_Env.IS_Unload = IS_Unload
+
+task.defer(function()
+    if IS_Config.CurveAssist then IS_InstallCurveHook() end
+end)
 
 if IS_Shared.CurveHooked and IS_Shared.CurveSchema ~= IS_CurveSchema then
     IS_Notify("Illegal Soccer Hub", "Rejoin once to refresh the curve hook.", "Warning", 8)
