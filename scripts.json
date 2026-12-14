@@ -408,10 +408,45 @@
         "v1.0.1: Fixed fly only reading PC keybinds",
         "v1.0.0: Initial release, Silent Aim with distance/crosshair modes, prediction and wall/team check, Hitbox Expander with filters, Player & Vehicle ESP, Auto Sort and Item Giver, Fly/Noclip/Infinite Jump, Map and player teleports, Team switcher, Anti-AFK, Server hop"
       ]
+    },
+    {
+      "id": "opninja",
+      "name": "OP NINJA Hub",
+      "game": "OP NINJA",
+      "placeId": 4225025295,
+      "version": "1.0.0",
+      "working": true,
+      "lastUpdated": "2026-12-15",
+      "available": true,
+      "description": "Lightweight automation for OP NINJA (formerly OP Ninja Simulator). Auto swing at the game's own cooldown with legit and blatant modes, auto upgrade for sword, shuriken, class and realm using the real success rates and pity, plus live stats, ESP and visual tools.",
+      "loadstring": "loadstring(game:HttpGet('https://akiradv.github.io/scriptsroblox/scripts/opninja.lua'))()",
+      "tags": ["Farm", "ESP", "Visuals", "Movement", "Utility"],
+      "features": [
+        "Auto Swing (Legit / Blatant)",
+        "Legit mode auto re-equips the sword",
+        "Auto Upgrade (Sword, Shuriken, Class, Realm)",
+        "Selectable upgrades & purchase interval",
+        "Real success rate with pity and x2 Luck",
+        "Notify on rank up",
+        "Live stats panel (realm, class, sword, bucks, power, ninjutsu, soul force, ping)",
+        "Player ESP with custom color",
+        "Fullbright",
+        "No Fog",
+        "Field of View",
+        "Infinite Jump",
+        "Anti-AFK",
+        "Rejoin & Server Hop",
+        "Force Respawn",
+        "Reload Game Modules",
+        "Clean unload"
+      ],
+      "changelog": [
+        "v1.0.0: Initial release, Auto Swing with Legit/Blatant modes and automatic sword re-equip, Auto Upgrade for Sword/Shuriken/Class/Realm reading live save data and real success rates, live stats panel, Player ESP with custom color, Fullbright, No Fog, FOV, Infinite Jump, Anti-AFK, Rejoin/Server Hop/Respawn, module reload and clean unload"
+      ]
     }
   ],
   "roadmap": {
-    "developing": ["Fisch", "Arsenal", "Rivals"],
-    "planned": ["99 Nights In the Forest", "Steal a Brainrot", "Rivals", "BedWars", "Fish It", "Voleyball Legends", "Dandy's World", "Project Slayers 2"]
+    "developing": ["Fisch", "Arsenal", "Snipe For Animals"],
+    "planned": ["99 Nights In the Forest", "Steal a Brainrot", "Rivals", "BedWars", "Fish It", "Voleyball Legends", "Dandy's World", "Project Slayers 2", "Pressure"]
   }
 }
