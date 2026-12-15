@@ -443,10 +443,43 @@
       "changelog": [
         "v1.0.0: Initial release, Auto Swing with Legit/Blatant modes and automatic sword re-equip, Auto Upgrade for Sword/Shuriken/Class/Realm reading live save data and real success rates, live stats panel, Player ESP with custom color, Fullbright, No Fog, FOV, Infinite Jump, Anti-AFK, Rejoin/Server Hop/Respawn, module reload and clean unload"
       ]
+    },
+        {
+      "id": "sn",
+      "name": "Snipe For Animals Hub",
+      "game": "Snipe For Animals",
+      "placeId": 134649509355224,
+      "version": "1.0.0",
+      "working": true,
+      "lastUpdated": "2026-12-14",
+      "available": true,
+      "description": "Full farming and progression suite for Snipe For Animals. Smart auto snipe with target priority and tier filters, rare-animal alerts, auto cash pets, filtered auto sell, range and fence training loops, and gun progression — all paced on the game's own cooldowns.",
+      "loadstring": "loadstring(game:HttpGet('https://akiradv.github.io/scriptsroblox/scripts/sn.lua'))()",
+      "tags": ["Farm", "Combat", "Teleport", "Utility"],
+      "features": [
+        "Auto Snipe",
+        "Target Priority (Farthest / Nearest / Rarest / Random)",
+        "Tier Filters & Mystery First",
+        "Max Scope Power",
+        "Use Lucky Snipes",
+        "Catch Notify & Rare Alert",
+        "Auto Equip Best Pets (by Cash, respects MaxEquipped)",
+        "Auto Sell (delay, tier filters, keep equipped)",
+        "Sell Up To Tier & Sell Chosen Tiers Now",
+        "Auto Range (x2 prompt tapping)",
+        "Auto Upgrade Station & Leave Training",
+        "Auto Upgrade Fence",
+        "Auto Buy Gun / Buy Next Gun / Equip Best Gun",
+        "Anti-AFK",
+        "Rejoin Server & Server Hop"
+      ],
+      "changelog": [
+        "v1.0.0: Initial release, Auto Snipe with target priority (farthest/nearest/rarest/random), tier filters and Mystery First, shot delay on the game's own kill cooldown, Max Scope Power and Lucky Snipes, Catch Notify and Rare Alert, auto equip best cash pets, filtered auto sell with keep-equipped and sell-up-to-tier, auto range with x2 prompt tapping, station and fence upgrade loops, gun progression (auto buy / next / equip best), six map teleports, Anti-AFK and server hop"
+      ]
     }
   ],
   "roadmap": {
-    "developing": ["Fisch", "Arsenal", "Snipe For Animals"],
+    "developing": ["Fisch", "Arsenal"],
     "planned": ["99 Nights In the Forest", "Steal a Brainrot", "Rivals", "BedWars", "Fish It", "Voleyball Legends", "Dandy's World", "Project Slayers 2", "Pressure"]
   }
 }
