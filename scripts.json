@@ -450,7 +450,7 @@
       "game": "Snipe For Animals",
       "placeId": 134649509355224,
       "version": "1.0.0",
-      "working": true,
+      "working": false,
       "lastUpdated": "2026-12-14",
       "available": true,
       "description": "Full farming and progression suite for Snipe For Animals. Smart auto snipe with target priority and tier filters, rare-animal alerts, auto cash pets, filtered auto sell, range and fence training loops, and gun progression — all paced on the game's own cooldowns.",
