@@ -275,26 +275,30 @@
       "name": "Illegal Soccer Hub",
       "game": "Illegal Soccer",
       "placeId": 126987974021910,
-      "version": "1.2.0",
+      "version": "1.2.1",
       "working": true,
-      "lastUpdated": "2026-12-10",
+      "lastUpdated": "2026-12-18",
       "available": true,
-      "description": "Utility suite for Illegal Soccer. Infinite stamina, curved shots with manual priority, instant auto dribble and a fully reworked Auto GK with barricade handling, emergency dives and redirect prediction.",
+      "description": "Utility suite for Illegal Soccer. Infinite stamina, curved shots with manual priority and an optional near-goal range, Flick Shot that fakes one side and snaps to the opposite corner, goal ESP, instant auto dribble and a fully reworked Auto GK with barricade handling, emergency dives and redirect prediction.",
       "loadstring": "loadstring(game:HttpGet('https://akiradv.github.io/scriptsroblox/scripts/illegal.lua'))()",
       "tags": ["Utility", "Combat", "Stamina", "Shooting", "Goalkeeper"],
       "features": [
         "Infinite Stamina (Native Bypass + Fallback)",
         "Curved Shots",
+        "Flick Shot",
+        "Goal ESP",
         "Auto Dribble (Instant dodge)",
         "Auto GK (Smooth positioning and dives)",
         "Keeper Barricade Detection, Detour & Unstick",
         "Emergency Dive (Point-blank shots)",
         "Redirect & Deflection Prediction",
         "Rush carrier",
+        "Keybinds (Auto Dribble, Flick Shot, Auto GK)",
         "Anti-AFK",
         "Server Hop & Rejoin"
       ],
       "changelog": [
+        "v1.2.1: Added Flick Shot: fakes one side while charging and snaps the shot to the opposite corner, with fake side and random fake side options. Added Goal ESP. Added Curved Only Near Goal option. Added keybinds for Auto Dribble (Z), Flick Shot (X) and Auto GK (G).",
         "v1.2.0: Added barricade detection, detour and unstick for the keeper, emergency dive for point-blank shots, own ball-crossing prediction for redirects, keeper UI (rush carrier, rush range, auto position), manual curve priority (fixed not curving manually), infinite stamina fallback, cleanup of old connections on reload. Fixed keeper moving in stutters, robotic stop/start movement, manual curve being overridden, keeper getting stuck on barricades, keeper not diving close to goal and missed close redirects. Improved keeper depth tracking and movement response.",
         "v1.1.1: Added Auto GK",
         "v1.0.0: Initial release, Infinite Stamina via native game module, Instant Auto Dribble, Curved Shots aiming for the corners."
@@ -446,7 +450,7 @@
     }
   ],
   "roadmap": {
-    "developing": ["Fisch", "Arsenal"],
-    "planned": ["99 Nights In the Forest", "Steal a Brainrot", "Rivals", "BedWars", "Fish It", "Volleyball Legends", "Dandy's World", "Project Slayers 2", "Pressure"]
+    "developing": ["Arsenal"],
+    "planned": ["99 Nights In the Forest", "Fisch" ,"Steal a Brainrot", "Rivals", "BedWars", "Fish It", "Volleyball Legends", "Dandy's World", "Project Slayers 2", "Pressure"]
   }
 }

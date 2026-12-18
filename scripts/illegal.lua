@@ -1,5 +1,5 @@
 local IS_Eazy = loadstring(game:HttpGet("https://raw.githubusercontent.com/akiradv/eazyuilib/refs/heads/main/eazyui.lua"))()
-local IS_Version = "1.2.0"
+local IS_Version = "1.2.1"
 local IS_UIVersion = IS_Eazy.Version
 
 local IS_Players = game:GetService("Players")
@@ -40,6 +40,24 @@ IS_Shared.Bindings = {}
 
 local IS_CurveSchema = 2
 
+local IS_Tune = {
+    Scan = 0.008, FireGap = 0.35, QualifyPadding = 5, ContactPadding = 1.2,
+    CloseNow = 2, ScanRange = 44, InterceptSteps = 12, FireLead = 0.10,
+    FireGrace = 0.06, RearAim = 0.55, RearBehind = 0.20, KickRange = 24,
+    KickAim = 0.45, KickFlight = 0.40, KickRecordLife = 1.4, PowerFloor = 0.5,
+    MaxStreak = 2, CooldownFloor = 0.02, HopLimit = 100, HopDelay = 0.5,
+    CandidateRefresh = 0.03,
+    ObstacleRange = 3.2, ObstaclePush = 0.45, ObstacleRefresh = 0.5,
+    SafeDepthMargin = 1.4, SafeDepthRefresh = 0.5, TargetStandoff = 1.1,
+    StuckSample = 0.6, StuckMove = 0.4, StuckPush = 0.45, StuckProbe = 4,
+    ExclusionRefresh = 0.1,
+    CurveManual = 0.08, CurveLimit = 1.4,
+    NearGoalDefault = 65, NearGoalMin = 5, NearGoalMax = 120, NearGoalStep = 1,
+    FlickCorner = 1.0, FlickDepth = 0.05, FlickHeight = 0.28,
+    FlickMinHeight = 1.0, FlickMaxHeight = 3.4,
+    FlickSnapFraction = 0.60, FlickFlipLead = 0.04,
+}
+
 local IS_Config = IS_Shared.Config
 if type(IS_Config) ~= "table" then
     IS_Config = {}
@@ -53,7 +71,13 @@ local IS_Defaults = {
     CurveSide = "Right",
     CurveRandomSide = false,
     CurveRandomPower = false,
+    CurveNearGoal = false,
+    CurveNearGoalRange = IS_Tune.NearGoalDefault,
     AutoDribble = false,
+    GoalESP = false,
+    FlickShot = false,
+    FlickRandomSide = true,
+    FlickSide = "Right",
 }
 for key, value in pairs(IS_Defaults) do
     if IS_Config[key] == nil then IS_Config[key] = value end
@@ -61,9 +85,20 @@ end
 if IS_Config.CurveSide ~= "Left" and IS_Config.CurveSide ~= "Right" then
     IS_Config.CurveSide = "Right"
 end
+local IS_GoalRange = IS_Config.CurveNearGoalRange
+if type(IS_GoalRange) ~= "number" or IS_GoalRange ~= IS_GoalRange or math.abs(IS_GoalRange) == math.huge then
+    IS_GoalRange = IS_Tune.NearGoalDefault
+end
+IS_Config.CurveNearGoalRange = math.clamp(IS_GoalRange, IS_Tune.NearGoalMin, IS_Tune.NearGoalMax)
+if IS_Config.FlickSide ~= "Left" and IS_Config.FlickSide ~= "Right" then
+    IS_Config.FlickSide = "Right"
+end
+if type(IS_Config.FlickRandomSide) ~= "boolean" then
+    IS_Config.FlickRandomSide = true
+end
+IS_Config.FlickAngle = nil
 IS_Config.FlickAssist = nil
 IS_Config.FlickReach = nil
-IS_Config.FlickShot = nil
 IS_Config.FlickSnap = nil
 IS_Config.AutoSprint = nil
 IS_Config.AntiRagdoll = nil
@@ -74,8 +109,6 @@ IS_Config.AimSpread = nil
 IS_Config.AimHitChance = nil
 IS_Config.AimAwayFromKeeper = nil
 IS_Config.AimRange = nil
-IS_Config.CurveNearGoal = nil
-IS_Config.CurveGoalRange = nil
 IS_Config.CurveWithAim = nil
 IS_Config.TackleAim = nil
 IS_Config.TackleRange = nil
@@ -85,20 +118,6 @@ if type(IS_Roll) ~= "table" then
     IS_Roll = { active = false, sign = 1, scale = 1, streak = 0, lastSign = 0 }
     IS_Shared.Roll = IS_Roll
 end
-
-local IS_Tune = {
-    Scan = 0.008, FireGap = 0.35, QualifyPadding = 5, ContactPadding = 1.2,
-    CloseNow = 2, ScanRange = 44, InterceptSteps = 12, FireLead = 0.10,
-    FireGrace = 0.06, RearAim = 0.55, RearBehind = 0.20, KickRange = 24,
-    KickAim = 0.45, KickFlight = 0.40, KickRecordLife = 1.4, PowerFloor = 0.5,
-    MaxStreak = 2, CooldownFloor = 0.02, HopLimit = 100, HopDelay = 0.5,
-    CandidateRefresh = 0.03,
-    ObstacleRange = 3.2, ObstaclePush = 0.45, ObstacleRefresh = 0.5,
-    SafeDepthMargin = 1.4, SafeDepthRefresh = 0.5, TargetStandoff = 1.1,
-    StuckSample = 0.6, StuckMove = 0.4, StuckPush = 0.45, StuckProbe = 4,
-    ExclusionRefresh = 0.1,
-    CurveManual = 0.08,
-}
 
 local IS_Running = true
 local IS_Connections = {}
@@ -167,6 +186,10 @@ end
 local IS_M = {}
 local IS_ModulePaths = {
     ShootClient = "Client.Gameplay.Actions.Shoot",
+    Aim = "Client.Gameplay.Actions.Aim",
+    Reticle = "Client.Interface.Reticle",
+    Practice = "Client.Gameplay.PracticeSession",
+    Tutorial = "Client.Gameplay.TutorialSession",
     KickCore = "Modules.Actions.KickCore",
     CurvedKicks = "Modules.CurvedKicks",
     Sprint = "Client.Gameplay.Player.Sprint",
@@ -305,9 +328,27 @@ local function IS_RollCurve()
     IS_Roll.lastSign = sign
 end
 
+local IS_GetAttackGoal
+
+local function IS_CurveNearGoal()
+    if not IS_Config.CurveNearGoal then return true end
+    local goal = IS_GetAttackGoal and IS_GetAttackGoal() or nil
+    if not (goal and goal:IsA("BasePart")) then return false end
+    local char = IS_LocalPlayer.Character
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    local origin = root and root.Position
+    local range = tonumber(IS_Config.CurveNearGoalRange)
+    if not (origin and IS_Finite(range)) then return false end
+    return (goal.Position - origin).Magnitude <= range
+end
+
 local function IS_CurveTarget(raw)
     if not IS_Config.CurveAssist then return nil end
     if not IS_LocalCharging() then
+        IS_Roll.active = false
+        return nil
+    end
+    if not IS_CurveNearGoal() then
         IS_Roll.active = false
         return nil
     end
@@ -373,15 +414,14 @@ local function IS_InstallCurveHook()
     local original = core.LimitCurveChange
     local function wrapper(current, target, dt)
         if type(current) == "number" and type(target) == "number" then
+            local chosen = target
             local resolve = IS_Shared.CurveResolve
-            local desired = nil
             if type(resolve) == "function" then
                 local okResolve, value = pcall(resolve, target)
-                if okResolve and IS_Finite(value) then desired = value end
+                if okResolve and IS_Finite(value) then chosen = value end
             end
-            if desired then
-                return original(current, desired, dt)
-            end
+            if IS_LocalCharging() then chosen = chosen * IS_Tune.CurveLimit end
+            return original(current, chosen, dt)
         end
         return original(current, target, dt)
     end
@@ -393,6 +433,728 @@ local function IS_InstallCurveHook()
     return true
 end
 
+local IS_FlickState = IS_Shared.FlickState
+if type(IS_FlickState) ~= "table" then
+    IS_FlickState = {}
+    IS_Shared.FlickState = IS_FlickState
+end
+do
+    local state = IS_FlickState
+    if state.object and state.wrapper and state.original and state.object.SetDirection == state.wrapper then
+        pcall(function() state.object.SetDirection = state.original end)
+    end
+    if state.reticleObject and state.reticleWrapper and state.reticleOriginal and state.reticleObject.GetCameraAimRayWithoutHit == state.reticleWrapper then
+        pcall(function() state.reticleObject.GetCameraAimRayWithoutHit = state.reticleOriginal end)
+    end
+    if state.clientObject and state.beganWrapper and state.beganOriginal and state.clientObject.HandleInputBegan == state.beganWrapper then
+        pcall(function() state.clientObject.HandleInputBegan = state.beganOriginal end)
+    end
+    if state.clientObject and state.inputWrapper and state.inputOriginal and state.clientObject.HandleInputEnded == state.inputWrapper then
+        pcall(function() state.clientObject.HandleInputEnded = state.inputOriginal end)
+    end
+    state.object = nil
+    state.original = nil
+    state.wrapper = nil
+    state.reticleObject = nil
+    state.reticleOriginal = nil
+    state.reticleWrapper = nil
+    state.clientObject = nil
+    state.inputOriginal = nil
+    state.inputWrapper = nil
+    state.beganOriginal = nil
+    state.beganWrapper = nil
+    state.active = false
+    state.phase = nil
+    state.fakeSign = nil
+    state.shotSign = nil
+    state.goal = nil
+    state.target = nil
+    state.fakeTarget = nil
+    state.startedAt = nil
+    state.lastPayload = nil
+    state.chargeInput = nil
+    if type(state.lastSide) ~= "string" then state.lastSide = nil end
+    if type(state.streak) ~= "number" then state.streak = 0 end
+end
+
+local function IS_FlickCharging()
+    if not IS_Running or not IS_Config.FlickShot then return false end
+    if not IS_LocalCharging() then return false end
+    local char = IS_LocalPlayer.Character
+    if char and char:GetAttribute("ActiveGoalkeeper") == true then return false end
+    if char and char:GetAttribute("Ragdolled") == true then return false end
+    local client = IS_M.ShootClient
+    if client then
+        if type(client.IsVolleyCharging) == "function" then
+            local ok, volley = pcall(client.IsVolleyCharging)
+            if ok and volley == true then return false end
+        end
+        if type(client.IsHeadbuttCharge) == "function" then
+            local ok, headbutt = pcall(client.IsHeadbuttCharge)
+            if ok and headbutt == true then return false end
+        end
+    end
+    return true
+end
+
+local function IS_FlatUnit(value)
+    local flat = IS_Flat(value)
+    if flat.Magnitude < 0.0001 then return nil end
+    return flat.Unit
+end
+
+local function IS_PracticeGoalParts()
+    local practice = IS_M.Practice
+    if practice and type(practice.IsActive) == "function" then
+        local okActive, active = pcall(practice.IsActive)
+        if okActive and active ~= true then return nil end
+        if okActive and active == true and type(practice.GetGoalParts) == "function" then
+            local okGoals, goals = pcall(practice.GetGoalParts)
+            if okGoals and type(goals) == "table" and #goals > 0 then
+                return goals
+            end
+        end
+    end
+    if practice and type(practice.IsActive) == "function" then return nil end
+    local lobby = IS_Workspace:FindFirstChild("Lobby")
+    local folder = lobby and lobby:FindFirstChild("Practice")
+    local goalsFolder = folder and folder:FindFirstChild("Goals")
+    if not goalsFolder then return nil end
+    local parts = {}
+    for _, model in ipairs(goalsFolder:GetChildren()) do
+        local part = model:FindFirstChild("Goal")
+        if part and part:IsA("BasePart") then
+            parts[#parts + 1] = part
+        end
+    end
+    if #parts > 0 then return parts end
+    return nil
+end
+
+local function IS_ChoosePracticeGoal(parts)
+    local defended = nil
+    local practice = IS_M.Practice
+    if practice and type(practice.GetDefendedGoalPart) == "function" then
+        local ok, part = pcall(practice.GetDefendedGoalPart)
+        if ok and typeof(part) == "Instance" then defended = part end
+    end
+    local char = IS_LocalPlayer.Character
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    local camera = IS_Workspace.CurrentCamera
+    local origin = root and root.Position or (camera and camera.CFrame.Position)
+    if not origin then return nil end
+    local look = camera and IS_FlatUnit(camera.CFrame.LookVector) or nil
+    local best, bestScore = nil, -math.huge
+    for _, goal in ipairs(parts) do
+        if typeof(goal) == "Instance" and goal:IsA("BasePart") and goal:IsDescendantOf(IS_Workspace) and goal ~= defended then
+            local parent = goal.Parent
+            if not (parent and parent.Name == "Defence") then
+                local delta = IS_Flat(goal.Position - origin)
+                local distance = delta.Magnitude
+                local facing = (look and distance > 0.001) and (delta.Unit:Dot(look)) or 0
+                local score = facing - distance / 32
+                if score > bestScore then best, bestScore = goal, score end
+            end
+        end
+    end
+    if best then return best end
+    local bestDistance = math.huge
+    for _, goal in ipairs(parts) do
+        if typeof(goal) == "Instance" and goal:IsA("BasePart") and goal:IsDescendantOf(IS_Workspace) and goal ~= defended then
+            local parent = goal.Parent
+            if not (parent and parent.Name == "Defence") then
+                local distance = (goal.Position - origin).Magnitude
+                if distance < bestDistance then best, bestDistance = goal, distance end
+            end
+        end
+    end
+    return best
+end
+
+local function IS_MatchGoalPart()
+    local teams = IS_M.Teams
+    local match = IS_M.Match
+    if not (teams and match) then return nil end
+    local char = IS_LocalPlayer.Character
+    local team = nil
+    if char and type(teams.GetCharacterTeamName) == "function" then
+        local ok, value = pcall(teams.GetCharacterTeamName, char)
+        if ok and type(value) == "string" and value ~= "" then team = value end
+    end
+    if not team and type(teams.GetActorTeamName) == "function" then
+        local ok, value = pcall(teams.GetActorTeamName, IS_LocalPlayer)
+        if ok and type(value) == "string" and value ~= "" then team = value end
+    end
+    if not team then return nil end
+    local constants = match.Constants
+    local names = type(constants) == "table" and constants.TeamDisplayNames or nil
+    if type(names) ~= "table" or not names[team] then return nil end
+    if type(match.GetOpposingTeamName) ~= "function" then return nil end
+    local okOpp, opposing = pcall(match.GetOpposingTeamName, team)
+    if not (okOpp and type(opposing) == "string" and opposing ~= "") then return nil end
+    local map = IS_Workspace:FindFirstChild("Map")
+    local data = map and map:FindFirstChild("Data")
+    local folder = data and data:FindFirstChild(opposing)
+    local goal = folder and folder:FindFirstChild("Goal")
+    if goal and goal:IsA("BasePart") then return goal end
+    return nil
+end
+
+IS_GetAttackGoal = function()
+    local tutorial = IS_M.Tutorial
+    if tutorial and type(tutorial.GetGoalPart) == "function" then
+        local ok, part = pcall(tutorial.GetGoalPart)
+        if ok and typeof(part) == "Instance" and part:IsA("BasePart") then return part end
+    end
+    local practiceParts = IS_PracticeGoalParts()
+    if practiceParts then
+        local practiceGoal = IS_ChoosePracticeGoal(practiceParts)
+        if practiceGoal then return practiceGoal end
+    end
+    return IS_MatchGoalPart()
+end
+
+local function IS_FlickBallOrigin()
+    local renderer = IS_M.Renderer
+    if renderer and type(renderer.GetBall) == "function" then
+        local ok, ball = pcall(renderer.GetBall)
+        if ok and typeof(ball) == "BasePart" then return ball.Position end
+    end
+    local char = IS_LocalPlayer.Character
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    return root and root.Position or nil
+end
+
+local function IS_GoalCornerPoint(goal, sideSign)
+    if not (goal and goal:IsA("BasePart")) then return nil end
+    local center = goal.Position
+    local origin = IS_FlickBallOrigin() or center
+    local toGoal = IS_FlatUnit(center - origin) or IS_FlatUnit(goal.CFrame.LookVector) or Vector3.new(0, 0, 1)
+    local rightAxis = toGoal:Cross(Vector3.new(0, 1, 0))
+    if rightAxis.Magnitude < 0.001 then
+        rightAxis = Vector3.new(1, 0, 0)
+    else
+        rightAxis = rightAxis.Unit
+    end
+    local widthAxis = IS_FlatUnit(goal.CFrame.RightVector) or Vector3.new(1, 0, 0)
+    local lateralSign = widthAxis:Dot(rightAxis) >= 0 and 1 or -1
+    local halfWidth = math.max(goal.Size.X, 1) * 0.5
+    local lateral = widthAxis * (sideSign * lateralSign * halfWidth * IS_Tune.FlickCorner)
+    local depthDir = IS_FlatUnit(goal.CFrame.LookVector) or toGoal
+    if depthDir:Dot(toGoal) < 0 then depthDir = -depthDir end
+    local depth = depthDir * (math.max(goal.Size.Z, 1) * IS_Tune.FlickDepth)
+    local height = math.clamp(goal.Size.Y * IS_Tune.FlickHeight, IS_Tune.FlickMinHeight, IS_Tune.FlickMaxHeight)
+    return center + lateral + depth + Vector3.new(0, height, 0)
+end
+
+local function IS_FlickResetSession()
+    local state = IS_FlickState
+    state.active = false
+    state.phase = nil
+    state.fakeSign = nil
+    state.shotSign = nil
+    state.goal = nil
+    state.target = nil
+    state.fakeTarget = nil
+    state.startedAt = nil
+    state.lastPayload = nil
+    state.chargeInput = nil
+end
+
+local function IS_FlickRandomSide()
+    local side = math.random(0, 1) == 1 and "Right" or "Left"
+    local state = IS_FlickState
+    if side == state.lastSide and (tonumber(state.streak) or 0) >= IS_Tune.MaxStreak then
+        side = side == "Right" and "Left" or "Right"
+    end
+    state.streak = side == state.lastSide and (tonumber(state.streak) or 0) + 1 or 1
+    state.lastSide = side
+    return side
+end
+
+local function IS_FlickPickSide()
+    if IS_Config.FlickRandomSide then return IS_FlickRandomSide() end
+    return IS_Config.FlickSide == "Left" and "Left" or "Right"
+end
+
+local function IS_FlickChargeProgress()
+    local client = IS_M.ShootClient
+    if not (client and type(client.GetFullChargeProgress) == "function") then return nil end
+    local ok, progress = pcall(client.GetFullChargeProgress)
+    if ok and IS_Finite(progress) then return progress end
+    return nil
+end
+
+local function IS_FlickFlipTiming()
+    local constants = IS_M.KickCore and IS_M.KickCore.Constants
+    if type(constants) ~= "table" then return nil end
+    local minimum = tonumber(constants.MinimumChargeSeconds)
+    local maximum = tonumber(constants.MaximumChargeSeconds)
+    local aimLock = tonumber(constants.AimLockSeconds)
+    local grace = tonumber(constants.FullChargeGraceSeconds)
+    if not (IS_Finite(minimum) and IS_Finite(maximum) and IS_Finite(aimLock)) then return nil end
+    if not IS_Finite(grace) then grace = 0 end
+    local fullAt = math.max(maximum - grace, minimum)
+    if fullAt <= 0 then return nil end
+    local lockAt = math.max(maximum - aimLock, minimum)
+    local latest = math.max(lockAt - IS_Tune.FlickFlipLead, minimum)
+    local flipAt = math.clamp(fullAt * IS_Tune.FlickSnapFraction, minimum, latest)
+    return flipAt, flipAt / fullAt
+end
+
+local function IS_FlickSessionStale()
+    local _, flipProgress = IS_FlickFlipTiming()
+    local progress = IS_FlickChargeProgress()
+    if not (flipProgress and progress) then return false end
+    return progress < flipProgress
+end
+
+local function IS_FlickShouldFlip()
+    local flipAt, flipProgress = IS_FlickFlipTiming()
+    if not flipAt then return false end
+    local progress = IS_FlickChargeProgress()
+    if progress then return progress >= flipProgress end
+    local started = tonumber(IS_FlickState.startedAt)
+    if not started then return false end
+    return (os.clock() - started) >= flipAt
+end
+
+local function IS_FlickPoint(state)
+    if not (state and state.active) then return nil end
+    if state.phase == "real" then return state.target end
+    return state.fakeTarget or state.target
+end
+
+local function IS_FlickPushPayload()
+    local state = IS_FlickState
+    local payload = state.lastPayload
+    if not (state.active and type(payload) == "table") then return end
+    local point = IS_FlickPoint(state)
+    local origin = payload.Origin
+    if not (point and typeof(origin) == "Vector3") then return end
+    local delta = point - origin
+    if delta.Magnitude < 0.01 then return end
+    local direction = delta.Unit
+    payload.Direction = direction
+    payload.CameraCFrame = CFrame.lookAt(origin, origin + direction)
+end
+
+local function IS_FlickStartSession()
+    local state = IS_FlickState
+    local side = IS_FlickPickSide()
+    local fakeSign = side == "Right" and 1 or -1
+    local goal = IS_GetAttackGoal()
+    state.active = true
+    state.phase = "fake"
+    state.fakeSign = fakeSign
+    state.shotSign = -fakeSign
+    state.goal = goal
+    state.fakeTarget = goal and IS_GoalCornerPoint(goal, fakeSign) or nil
+    state.target = goal and IS_GoalCornerPoint(goal, state.shotSign) or nil
+    state.startedAt = os.clock()
+    state.lastPayload = nil
+    return state
+end
+
+local function IS_FlickRefreshTargets(state)
+    local goal = IS_GetAttackGoal()
+    state.goal = goal
+    state.fakeTarget = goal and IS_GoalCornerPoint(goal, state.fakeSign) or nil
+    state.target = goal and IS_GoalCornerPoint(goal, state.shotSign) or nil
+end
+
+local function IS_FlickEnsureSession()
+    local state = IS_FlickState
+    if not IS_FlickCharging() then
+        if state.active then IS_FlickResetSession() end
+        return nil
+    end
+    if not state.active or (state.phase == "real" and IS_FlickSessionStale()) then
+        IS_FlickStartSession()
+    elseif not (state.goal and state.goal.Parent and state.target and state.fakeTarget) then
+        IS_FlickRefreshTargets(state)
+    end
+    return state
+end
+
+local function IS_FlickTick()
+    if not IS_Running then return end
+    local state = IS_FlickState
+    if IS_FlickEnsureSession() and state.phase ~= "real" and IS_FlickShouldFlip() then
+        state.phase = "real"
+        IS_FlickPushPayload()
+    end
+    if state.chargeInput and not IS_LocalCharging() then
+        state.chargeInput = nil
+    end
+end
+
+local function IS_FlickCurveTarget()
+    if not IS_Running or not IS_Config.FlickShot then return nil end
+    if not IS_FlickCharging() then return nil end
+    return 0
+end
+
+local function IS_ResolveCurve(raw)
+    local flick = IS_FlickCurveTarget()
+    if flick ~= nil then return flick end
+    return IS_CurveTarget(raw)
+end
+
+local function IS_FlickAimVector(state, origin)
+    local point = IS_FlickPoint(state)
+    if not (point and typeof(origin) == "Vector3") then return nil end
+    local delta = point - origin
+    if delta.Magnitude < 0.01 then return nil end
+    return delta.Unit
+end
+
+local function IS_FlickAimRay(payload)
+    if type(payload) ~= "table" then return payload end
+    local state = IS_FlickEnsureSession()
+    if not (state and state.active) then return payload end
+    state.lastPayload = payload
+    local origin = payload.Origin
+    if typeof(origin) ~= "Vector3" then
+        local camera = IS_Workspace.CurrentCamera
+        origin = camera and camera.CFrame.Position or nil
+    end
+    if typeof(origin) ~= "Vector3" then return payload end
+    local direction = IS_FlickAimVector(state, origin)
+    if not direction then return payload end
+    payload.Direction = direction
+    payload.ClientHit = nil
+    payload.TargetPosition = nil
+    payload.CameraCFrame = CFrame.lookAt(origin, origin + direction)
+    return payload
+end
+
+local function IS_FlickForceRealPhase()
+    local state = IS_FlickState
+    if not (state.active and state.phase ~= "real") then return end
+    state.phase = "real"
+    IS_FlickPushPayload()
+end
+
+local function IS_UninstallFlickHook()
+    local state = IS_FlickState
+    if state.object and state.wrapper and state.object.SetDirection == state.wrapper then
+        pcall(function() state.object.SetDirection = state.original end)
+    end
+    if state.reticleObject and state.reticleWrapper and state.reticleObject.GetCameraAimRayWithoutHit == state.reticleWrapper then
+        pcall(function() state.reticleObject.GetCameraAimRayWithoutHit = state.reticleOriginal end)
+    end
+    if state.clientObject and state.beganWrapper and state.clientObject.HandleInputBegan == state.beganWrapper then
+        pcall(function() state.clientObject.HandleInputBegan = state.beganOriginal end)
+    end
+    if state.clientObject and state.inputWrapper and state.clientObject.HandleInputEnded == state.inputWrapper then
+        pcall(function() state.clientObject.HandleInputEnded = state.inputOriginal end)
+    end
+    state.object = nil
+    state.original = nil
+    state.wrapper = nil
+    state.reticleObject = nil
+    state.reticleOriginal = nil
+    state.reticleWrapper = nil
+    state.clientObject = nil
+    state.inputOriginal = nil
+    state.inputWrapper = nil
+    state.beganOriginal = nil
+    state.beganWrapper = nil
+    IS_FlickResetSession()
+end
+
+local function IS_InstallFlickAimHook()
+    local aim = IS_M.Aim
+    if not (aim and type(aim.SetDirection) == "function") then return false end
+    local state = IS_FlickState
+    if state.object == aim and state.wrapper and aim.SetDirection == state.wrapper then return true end
+    if state.object and state.wrapper and state.object.SetDirection == state.wrapper then
+        pcall(function() state.object.SetDirection = state.original end)
+    end
+    local original = aim.SetDirection
+    local function wrapper(direction)
+        local ok, result = pcall(function()
+            local session = IS_FlickEnsureSession()
+            if not (session and session.active) then return nil end
+            local char = IS_LocalPlayer.Character
+            local root = char and char:FindFirstChild("HumanoidRootPart")
+            local origin = root and root.Position or nil
+            if not origin then return nil end
+            return IS_FlickAimVector(session, origin)
+        end)
+        if ok and typeof(result) == "Vector3" then
+            original(result)
+            return
+        end
+        return original(direction)
+    end
+    local installed = pcall(function() aim.SetDirection = wrapper end)
+    if not (installed and aim.SetDirection == wrapper) then return false end
+    state.object = aim
+    state.original = original
+    state.wrapper = wrapper
+    return true
+end
+
+local function IS_InstallFlickReticleHook()
+    local reticle = IS_M.Reticle
+    if not (reticle and type(reticle.GetCameraAimRayWithoutHit) == "function") then return false end
+    local state = IS_FlickState
+    if state.reticleObject == reticle and state.reticleWrapper and reticle.GetCameraAimRayWithoutHit == state.reticleWrapper then
+        return true
+    end
+    if state.reticleObject and state.reticleWrapper and state.reticleObject.GetCameraAimRayWithoutHit == state.reticleWrapper then
+        pcall(function() state.reticleObject.GetCameraAimRayWithoutHit = state.reticleOriginal end)
+    end
+    local original = reticle.GetCameraAimRayWithoutHit
+    local function wrapper(...)
+        local payload = original(...)
+        local ok, result = pcall(IS_FlickAimRay, payload)
+        if ok and type(result) == "table" then return result end
+        return payload
+    end
+    local installed = pcall(function() reticle.GetCameraAimRayWithoutHit = wrapper end)
+    if not (installed and reticle.GetCameraAimRayWithoutHit == wrapper) then return false end
+    state.reticleObject = reticle
+    state.reticleOriginal = original
+    state.reticleWrapper = wrapper
+    return true
+end
+
+local function IS_FlickHookCharge(wasCharging)
+    if wasCharging or not IS_FlickCharging() then return end
+    IS_FlickResetSession()
+    IS_FlickStartSession()
+end
+
+local function IS_InstallFlickClientHook()
+    local client = IS_M.ShootClient
+    if not (client and type(client.HandleInputBegan) == "function" and type(client.HandleInputEnded) == "function") then
+        return false
+    end
+    local state = IS_FlickState
+    if state.clientObject == client and state.beganWrapper and client.HandleInputBegan == state.beganWrapper
+        and state.inputWrapper and client.HandleInputEnded == state.inputWrapper then
+        return true
+    end
+    if state.clientObject and state.beganWrapper and state.clientObject.HandleInputBegan == state.beganWrapper then
+        pcall(function() state.clientObject.HandleInputBegan = state.beganOriginal end)
+    end
+    if state.clientObject and state.inputWrapper and state.clientObject.HandleInputEnded == state.inputWrapper then
+        pcall(function() state.clientObject.HandleInputEnded = state.inputOriginal end)
+    end
+    local originalBegan = client.HandleInputBegan
+    local originalEnded = client.HandleInputEnded
+    local function beganWrapper(input, ...)
+        local wasCharging = IS_LocalCharging()
+        local result = originalBegan(input, ...)
+        local state = IS_FlickState
+        local controls = IS_M.Controls
+        local isKick = false
+        if controls and type(controls.IsInput) == "function" then
+            local ok, matched = pcall(controls.IsInput, "Kick", input)
+            isKick = ok and matched == true
+        end
+        local nowCharging = IS_LocalCharging()
+        if isKick and nowCharging and state.chargeInput ~= input then
+            state.chargeInput = input
+            IS_FlickResetSession()
+            if IS_FlickCharging() then IS_FlickStartSession() end
+        else
+            pcall(IS_FlickHookCharge, wasCharging)
+            if isKick and nowCharging and state.chargeInput == nil then
+                state.chargeInput = input
+            end
+        end
+        if not nowCharging then state.chargeInput = nil end
+        return result
+    end
+    local function endedWrapper(input, ...)
+        local state = IS_FlickState
+        local controls = IS_M.Controls
+        local isKick = false
+        if controls and type(controls.IsInput) == "function" then
+            local ok, matched = pcall(controls.IsInput, "Kick", input)
+            isKick = ok and matched == true
+        end
+        if state.chargeInput ~= nil then
+            isKick = isKick and input == state.chargeInput
+        end
+        if isKick then
+            if state.active and state.phase ~= "real" then
+                pcall(IS_FlickForceRealPhase)
+                if type(client.UpdateAim) == "function" then pcall(client.UpdateAim) end
+            end
+            if state.chargeInput == input then state.chargeInput = nil end
+        end
+        return originalEnded(input, ...)
+    end
+    local installed = pcall(function()
+        client.HandleInputBegan = beganWrapper
+        client.HandleInputEnded = endedWrapper
+    end)
+    if not (installed and client.HandleInputBegan == beganWrapper and client.HandleInputEnded == endedWrapper) then
+        pcall(function()
+            client.HandleInputBegan = originalBegan
+            client.HandleInputEnded = originalEnded
+        end)
+        return false
+    end
+    state.clientObject = client
+    state.inputOriginal = originalEnded
+    state.inputWrapper = endedWrapper
+    state.beganOriginal = originalBegan
+    state.beganWrapper = beganWrapper
+    return true
+end
+
+local function IS_InstallFlickHook()
+    if not IS_InstallFlickAimHook() then
+        IS_UninstallFlickHook()
+        return false
+    end
+    if not IS_InstallFlickReticleHook() then
+        IS_UninstallFlickHook()
+        return false
+    end
+    IS_InstallFlickClientHook()
+    IS_FlickResetSession()
+    return true
+end
+
+local IS_GoalEsp = IS_Shared.GoalEsp
+if type(IS_GoalEsp) ~= "table" then
+    IS_GoalEsp = {}
+    IS_Shared.GoalEsp = IS_GoalEsp
+end
+do
+    local state = IS_GoalEsp
+    for _, key in ipairs({ "box", "glow", "label" }) do
+        local inst = state[key]
+        if typeof(inst) == "Instance" then
+            pcall(function() inst:Destroy() end)
+        end
+        state[key] = nil
+    end
+    state.on = false
+    state.at = 0
+    state.goal = nil
+    state.text = nil
+end
+
+local function IS_GoalEspClear()
+    local state = IS_GoalEsp
+    for _, key in ipairs({ "box", "glow", "label" }) do
+        local inst = state[key]
+        if inst then
+            pcall(function() inst:Destroy() end)
+            state[key] = nil
+        end
+    end
+    state.goal = nil
+    state.text = nil
+end
+
+local function IS_GoalEspApply(goal)
+    local state = IS_GoalEsp
+    IS_GoalEspClear()
+    if not (goal and goal:IsA("BasePart")) then return end
+    local ok = pcall(function()
+        local green = Color3.fromRGB(0, 255, 140)
+        local box = Instance.new("SelectionBox")
+        box.Name = "IS_GoalESP_Box"
+        box.Adornee = goal
+        box.Color3 = green
+        box.SurfaceColor3 = green
+        box.SurfaceTransparency = 0.86
+        box.LineThickness = 0.1
+        box.Parent = goal
+        state.box = box
+        local glow = Instance.new("Highlight")
+        glow.Name = "IS_GoalESP_Glow"
+        glow.Adornee = goal
+        glow.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+        glow.FillColor = green
+        glow.FillTransparency = 0.86
+        glow.OutlineColor = green
+        glow.OutlineTransparency = 0
+        glow.Parent = goal
+        state.glow = glow
+        local label = Instance.new("BillboardGui")
+        label.Name = "IS_GoalESP_Label"
+        label.Adornee = goal
+        label.AlwaysOnTop = true
+        label.Size = UDim2.fromOffset(220, 36)
+        label.StudsOffset = Vector3.new(0, goal.Size.Y * 0.5 + 3, 0)
+        label.MaxDistance = math.huge
+        local text = Instance.new("TextLabel")
+        text.Name = "Text"
+        text.BackgroundTransparency = 1
+        text.Size = UDim2.fromScale(1, 1)
+        text.Font = Enum.Font.GothamBold
+        text.TextSize = 16
+        text.TextColor3 = green
+        text.TextStrokeTransparency = 0.35
+        text.Text = "GOAL"
+        text.Parent = label
+        label.Parent = goal
+        state.label = label
+        state.text = text
+    end)
+    if ok then
+        state.goal = goal
+    else
+        IS_GoalEspClear()
+    end
+end
+
+local function IS_GoalEspRefresh()
+    local state = IS_GoalEsp
+    if not state.on then return nil end
+    local goal = IS_GetAttackGoal()
+    if goal ~= state.goal or not (state.box and state.box.Parent == state.goal) then
+        IS_GoalEspApply(goal)
+    end
+    if state.text and state.goal then
+        local char = IS_LocalPlayer.Character
+        local root = char and char:FindFirstChild("HumanoidRootPart")
+        if root then
+            local distance = (state.goal.Position - root.Position).Magnitude
+            state.text.Text = string.format("GOAL  %dm", math.floor(distance + 0.5))
+        else
+            state.text.Text = "GOAL"
+        end
+    end
+    return state.goal
+end
+
+local function IS_GoalEspTick()
+    local state = IS_GoalEsp
+    if not state.on then return end
+    local now = os.clock()
+    if state.at and now - state.at < 0.2 then return end
+    state.at = now
+    IS_GoalEspRefresh()
+end
+
+local function IS_GoalEspStop()
+    IS_GoalEsp.on = false
+    IS_GoalEsp.at = 0
+    IS_GoalEspClear()
+end
+
+local function IS_GoalEspSet(on)
+    local state = IS_GoalEsp
+    if not IS_Running then return end
+    if not on then
+        IS_GoalEspStop()
+        return
+    end
+    state.on = true
+    state.at = os.clock()
+    IS_GoalEspRefresh()
+end
 
 local IS_StaminaToken = 0
 local IS_StaminaFallback = { on = false, installed = false }
@@ -3038,9 +3800,13 @@ local function IS_Unload()
     IS_Running = false
     IS_Config.AutoDribble = false
     IS_Config.CurveAssist = false
+    IS_Config.FlickShot = false
+    IS_Config.GoalESP = false
     IS_Roll.active = false
     IS_Shared.CurveResolve = nil
     IS_UninstallCurveHook()
+    IS_UninstallFlickHook()
+    IS_GoalEspStop()
     IS_StaminaFallback.on = false
     GK.Enabled = false
     if GK.Loaded then GKReleaseAll() end
@@ -3058,9 +3824,12 @@ local function IS_Unload()
     task.delay(0.4, function() pcall(function() IS_Window:Destroy() end) end)
 end
 
-IS_Shared.CurveResolve = IS_CurveTarget
+IS_Shared.CurveResolve = IS_ResolveCurve
 IS_LoadSlide()
-if IS_Config.CurveAssist then IS_InstallCurveHook() end
+IS_InstallCurveHook()
+if IS_Config.FlickShot and not IS_InstallFlickHook() then
+    IS_Config.FlickShot = false
+end
 if IS_Slide.ready then
     IS_ConnectAttackWatch()
     IS_ConnectDodgeSignal()
@@ -3100,6 +3869,8 @@ end
 IS_Track(IS_RunService.Heartbeat:Connect(function(dt)
     if not IS_Running then return end
     pcall(IS_CurveTick)
+    pcall(IS_FlickTick)
+    pcall(IS_GoalEspTick)
     pcall(IS_DribbleTick, false)
     pcall(GKTick, dt)
 end))
@@ -3164,6 +3935,18 @@ IS_Tabs.Main:AddButton({
     end,
 })
 
+IS_Tabs.Main:AddSection({ Title = "goal esp" })
+IS_Tabs.Main:AddToggle({
+    Title = "Goal ESP",
+    Description = "Highlights the attacking goal the script detects. (thanks modded4mz)",
+    Flag = "IS_GoalESP",
+    Default = IS_Config.GoalESP == true,
+    Callback = function(state)
+        IS_Config.GoalESP = state == true
+        IS_GoalEspSet(state == true)
+    end,
+})
+
 IS_Tabs.Striker:AddSection({ Title = "player" })
 IS_Tabs.Striker:AddToggle({
     Title = "Infinite Stamina",
@@ -3187,7 +3970,7 @@ IS_Tabs.Striker:AddToggle({
                 IS_Config.CurveAssist = false
                 IS_Notify("Curved shots", "Not available in this game build.", "Error", 6)
             end
-        else
+        elseif not IS_Config.FlickShot then
             IS_UninstallCurveHook()
         end
     end,
@@ -3223,9 +4006,32 @@ IS_Tabs.Striker:AddToggle({
         IS_Roll.active = false
     end,
 })
+IS_Tabs.Striker:AddToggle({
+    Title = "Curved only near goal",
+    Description = "Only bends shots when you are close to the attacking goal",
+    Flag = "IS_CurveNearGoal",
+    Default = IS_Config.CurveNearGoal,
+    Callback = function(state)
+        IS_Config.CurveNearGoal = state == true
+        IS_Roll.active = false
+    end,
+})
+IS_Tabs.Striker:AddSlider({
+    Title = "Goal range",
+    Description = "How close to the goal curved shots start working",
+    Min = IS_Tune.NearGoalMin,
+    Max = IS_Tune.NearGoalMax,
+    Default = IS_Config.CurveNearGoalRange,
+    Step = IS_Tune.NearGoalStep,
+    Flag = "IS_CurveNearGoalRange",
+    Callback = function(value)
+        IS_Config.CurveNearGoalRange = math.clamp(value, IS_Tune.NearGoalMin, IS_Tune.NearGoalMax)
+        IS_Roll.active = false
+    end,
+})
 
 IS_Tabs.Striker:AddSection({ Title = "dribble" })
-IS_Tabs.Striker:AddToggle({
+local IS_DribbleToggle = IS_Tabs.Striker:AddToggle({
     Title = "Auto Dribble",
     Description = "Dodges slide tackles and shots aimed at you",
     Flag = "IS_AutoDribble",
@@ -3239,18 +4045,103 @@ IS_Tabs.Striker:AddToggle({
         IS_Config.AutoDribble = state
     end,
 })
+IS_Tabs.Striker:AddKeybind({
+    Title = "Auto Dribble Toggle",
+    Description = "Key to toggle Auto Dribble",
+    Flag = "IS_AutoDribbleKey",
+    Default = Enum.KeyCode.Z,
+    Callback = function()
+        IS_DribbleToggle:Set(not IS_DribbleToggle.Value)
+    end,
+})
 IS_Tabs.Striker:AddParagraph({
     Title = "Dribble cooldown",
     Content = "The game blocks Dribble for a few seconds after each use, so back to back threats can still land.",
 })
 
+IS_Tabs.Striker:AddSection({ Title = "flick shot" })
+local IS_FlickToggle = IS_Tabs.Striker:AddToggle({
+    Title = "Flick Shot",
+    Description = "Aims at one corner while you charge, then snaps to the other corner right before the kick",
+    Flag = "IS_FlickShot",
+    Default = IS_Config.FlickShot,
+    Callback = function(state)
+        IS_Config.FlickShot = state == true
+        if IS_Config.FlickShot then
+            local hooked = IS_InstallFlickHook()
+            local curved = IS_InstallCurveHook()
+            if not hooked then
+                IS_Config.FlickShot = false
+                IS_UninstallFlickHook()
+                IS_Notify("Flick Shot", "Not available in this game build.", "Error", 6)
+            elseif not curved then
+                IS_Notify("Flick Shot", "Curve bend is unavailable, so the shot will only fake and aim.", "Warning", 6)
+            end
+        else
+            IS_UninstallFlickHook()
+            if not IS_Config.CurveAssist then IS_UninstallCurveHook() end
+        end
+    end,
+})
+local IS_FlickKeyScheme = 2
+local IS_FlickKeybind = IS_Tabs.Striker:AddKeybind({
+    Title = "Flick Shot Toggle",
+    Description = "Key to toggle Flick Shot",
+    Flag = "IS_FlickShotKey",
+    Default = Enum.KeyCode.X,
+    Callback = function()
+        IS_FlickToggle:Set(not IS_FlickToggle.Value)
+    end,
+})
+do
+    local window = IS_Window
+    local meta = window and window.ConfigData and window.ConfigData._meta
+    if type(meta) == "table" and meta.flickKeyScheme ~= IS_FlickKeyScheme then
+        if IS_FlickKeybind and IS_FlickKeybind.Value == Enum.KeyCode.Q then
+            IS_FlickKeybind:Set(Enum.KeyCode.R)
+        end
+        meta.flickKeyScheme = IS_FlickKeyScheme
+        if type(window.SaveConfig) == "function" and window.CurrentConfig then
+            pcall(function() window:SaveConfig(window.CurrentConfig) end)
+        end
+    end
+end
+IS_Tabs.Striker:AddDropdown({
+    Title = "Fake side",
+    Description = "Corner the body aims at while charging; the kick snaps to the opposite corner",
+    Values = { "Right", "Left" },
+    Default = IS_Config.FlickSide,
+    Flag = "IS_FlickSide",
+    Callback = function(value)
+        IS_Config.FlickSide = value == "Left" and "Left" or "Right"
+    end,
+})
+IS_Tabs.Striker:AddToggle({
+    Title = "Random fake side",
+    Description = "Picks Left or Right at random for the body fake every charge (never 3 in a row)",
+    Flag = "IS_FlickRandomSide",
+    Default = IS_Config.FlickRandomSide,
+    Callback = function(state)
+        IS_Config.FlickRandomSide = state == true
+    end,
+})
+
 IS_Tabs.Keeper:AddSection({ Title = "auto gk" })
-IS_Tabs.Keeper:AddToggle({
+local IS_AutoGKToggle = IS_Tabs.Keeper:AddToggle({
     Title = "Auto GK",
     Description = "Plays goalkeeper for you: rushes the carrier, covers the angle, jumps and dives for shots",
     Flag = "IS_AutoGK",
     Default = false,
     Callback = function(state) GKSetEnabled(state) end,
+})
+IS_Tabs.Keeper:AddKeybind({
+    Title = "Auto GK Toggle",
+    Description = "Key to toggle Auto GK",
+    Flag = "IS_AutoGKKey",
+    Default = Enum.KeyCode.G,
+    Callback = function()
+        IS_AutoGKToggle:Set(not IS_AutoGKToggle.Value)
+    end,
 })
 IS_Tabs.Keeper:AddToggle({
     Title = "Rush Carrier",
@@ -3342,7 +4233,11 @@ IS_Env.IS_HubCleanup = IS_Unload
 IS_Env.IS_Unload = IS_Unload
 
 task.defer(function()
-    if IS_Config.CurveAssist then IS_InstallCurveHook() end
+    IS_InstallCurveHook()
+    if IS_Config.FlickShot and not IS_InstallFlickHook() then
+        IS_Config.FlickShot = false
+    end
+    if IS_Config.GoalESP and not IS_GoalEsp.on then IS_GoalEspSet(true) end
 end)
 
 if IS_Shared.CurveHooked and IS_Shared.CurveSchema ~= IS_CurveSchema then
