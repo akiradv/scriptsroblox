@@ -447,6 +447,55 @@
       "changelog": [
         "v1.0.0: Initial release, Auto Swing with Legit/Blatant modes and automatic sword re-equip, Auto Upgrade for Sword/Shuriken/Class/Realm reading live save data and real success rates, live stats panel, Player ESP with custom color, Fullbright, No Fog, FOV, Infinite Jump, Anti-AFK, Rejoin/Server Hop/Respawn, module reload and clean unload"
       ]
+    },
+    {
+      "id": "dnbu",
+      "name": "DNBU Hub",
+      "game": "dave and bambi uhhhhhhhhhhhhhhh",
+      "placeId": 17883050994,
+      "version": "1.0.0",
+      "working": true,
+      "lastUpdated": "2026-12-19",
+      "available": true,
+      "description": "Morph menu for the Dave and Bambi roleplay game. Morph for every morph in game, then Morph+ for unlisted morphs, some of them being admin morphs.",
+      "loadstring": "loadstring(game:HttpGet('https://akiradv.github.io/scriptsroblox/scripts/dnbu.lua'))()",
+      "tags": ["Morph", "Roleplay", "Utility"],
+      "features": [
+        "Morph (every morph in game)",
+        "Morph+ (unlisted morphs, including admin morphs)"
+      ],
+      "changelog": [
+        "v1.0.0: Initial release."
+      ]
+    },
+    {
+      "id": "cf",
+      "name": "Cookie Factory Hub",
+      "game": "My Cookie Factory",
+      "placeId": 118004288206075,
+      "version": "1.0.0",
+      "working": true,
+      "lastUpdated": "2026-12-19",
+      "available": true,
+      "description": "Full automation suite for My Cookie Factory. Runs the stages in order while respecting the server's working lock, collects finished cookies, counters them to the table, refills dough, claims the Index rewards, buys upgrades, workers, restockers and new areas, plus a guarded auto rebirth and clean unload.",
+      "loadstring": "loadstring(game:HttpGet('https://akiradv.github.io/scriptsroblox/scripts/cf.lua'))()",
+      "tags": ["Farm", "Automation", "Upgrades", "Utility", "Movement"],
+      "features": [
+        "Auto Stages (in order, waits for the server handover)",
+        "Auto Collect",
+        "Auto Counter",
+        "Auto Dough",
+        "Auto Upgrades (Smart / Cheapest)",
+        "Auto Purchase (workers, restockers, conveyor upgrades)",
+        "Auto Expand",
+        "Auto Rebirth (off by default)",
+        "Auto Claim Offline Cash",
+        "Auto Collect Index",
+        "Auto Move"
+      ],
+      "changelog": [
+        "v1.0.0: Initial release, stage automation with working-lock handling, collect/counter/dough loops, Index rewards, smart upgrades, workers and expansion, guarded rebirth, auto move, config persistence, Anti-AFK and clean unload"
+      ]
     }
   ],
   "roadmap": {
