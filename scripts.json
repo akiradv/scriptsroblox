@@ -274,7 +274,7 @@
       "id": "is",
       "name": "Illegal Soccer Hub",
       "game": "Illegal Soccer",
-      "placeId": 126987974021910,
+      "placeIds": ["126987974021910", "102433846300648"],
       "version": "1.2.1",
       "working": true,
       "lastUpdated": "2026-12-18",
